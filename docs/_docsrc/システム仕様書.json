@@ -1,0 +1,3922 @@
+{
+ "system": "建物 3D CAD・シミュレーション学習ツール (BuildingSim)",
+ "doc": "システム仕様書",
+ "subtitle": "パラメーターから建物の 3D モデルを作り、図面・日影・日射・熱負荷・地震・積算・見積・工程・地域調査を試算する学習用 Windows アプリ",
+ "out": "../システム仕様書.pdf",
+ "cover": [
+  [
+   "版数",
+   "第 1.0 版"
+  ],
+  [
+   "発行日",
+   "2026-10-25"
+  ],
+  [
+   "対象",
+   "BuildingSim.App / BuildingSim.Core (csproj に Version 指定なし = 既定の 1.0.0)、保存ファイル形式 Version 2"
+  ],
+  [
+   "動作環境",
+   "Windows (net10.0-windows WinForms) / .NET 10 Desktop Runtime / DB なし / 公開データ取得時のみインターネット接続"
+  ]
+ ],
+ "history": [
+  [
+   "第 1.0 版",
+   "2026-10-25",
+   "初版 (ソースコード・テストコードから作成)"
+  ]
+ ],
+ "chapters": [
+  {
+   "title": "システム概要",
+   "sections": [
+    {
+     "title": "目的",
+     "blocks": [
+      {
+       "p": "本システムは、建物のパラメーター (用途・構造・平面形状・寸法・階数・屋根・窓・庇・方位・外皮性能・敷地) を選ぶだけで建物の 3D モデルを生成し、その寸法を使って図面・日影図・日射・熱負荷・地震力・積算・見積・工程を試算し、画像・CSV・CAD 形式で書き出す学習用のデスクトップアプリケーションである。"
+      },
+      {
+       "p": "数値は公開資料で紹介されている代表値を丸めた「学習用の目安」であり、設計・確認申請・実際の見積には使えない (README・解説タブ・Catalog.SourceNote に明記されている)。"
+      }
+     ]
+    },
+    {
+     "title": "対象業務と利用者",
+     "blocks": [
+      {
+       "items": [
+        [
+         "対象業務",
+         "建築計画の初期検討の考え方を学ぶこと: 形状と日影規制、外皮と日射・熱負荷、Ai 分布による地震層せん断力、概算積算と諸経費の積み上げ、歩掛りと CPM による工程、立地・地域情報の調査"
+        ],
+        [
+         "利用者",
+         "建築・建設の学習者。1 台の PC で 1 人が使う。ログイン・権限の区別は無い"
+        ],
+        [
+         "想定 PC",
+         "低スペック PC (README では Intel N95 4 コアでの実測値を記載)。GPU・3D ライブラリを使わない設計"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "範囲",
+     "blocks": [
+      {
+       "h3": "範囲内"
+      },
+      {
+       "ul": [
+        "建物 3D モデルの生成と表示 (4 表示モード・透視/平行投影・太陽と影・1 日の影のアニメーション)",
+        "配置図・1 階平面図・4 面の立面図 (陰線処理) と DXF 書き出し、OBJ+MTL / STL 書き出し",
+        "日影図 (時刻日影線・等時間日影線・5m/10m ラインの判定)、日射ヒートマップ、月別熱負荷、地震層せん断力と変形図",
+        "積算 (工事数量の概算)、見積 (単価上書き・諸経費・消費税・A4 見積書)、工程管理 (CPM・ガント・実績・S カーブ・施工ステップ 3D)",
+        "公開データの取得 (住所検索・標高・過去気象・周辺建物) と地域調査 (見積書の別紙 A4 6 ページ、PDF 化)",
+        "プロジェクトファイル (*.bsim.json) の保存・読込、画面の自動撮影モード (--capture)"
+       ]
+      },
+      {
+       "h3": "範囲外 (コード上に機能が無いもの)"
+      },
+      {
+       "ul": [
+        "データベース (SQL Server 等) への保存。接続文字列・DB 接続処理はコードに存在しない",
+        "利用者認証・権限管理・複数人での同時編集",
+        "法規の正式な判定 (用途地域の指定、道路・水面の緩和、複数建物の扱いは日影図でも考慮しない)",
+        "構造計算・省エネ計算の正式な計算 (部材ごとの計算はせず、構造種別ごとの目安値を使う)",
+        "インストーラー・自動更新"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "前提",
+     "blocks": [
+      {
+       "ul": [
+        "座標系は x = 東、y = 北、z = 上 (m)。敷地中心を原点とする。方位角は北 = 0 から時計回り",
+        "時刻は日本標準時 (UTC+9) を既定とする (SunPosition の timeZoneHours = 9)",
+        "公開データの取得はインターネット接続を前提とし、取得できない場合は内蔵の概略値 (主要 8 都市の気象) で計算を続ける",
+        "画面の初期値はプリセット 3 番目「オフィスビル (S造 12階)」(Presets.All[2])"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "システム構成",
+   "sections": [
+    {
+     "title": "構成図",
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 560\" width=\"900\" height=\"560\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\">\n<defs><marker id=\"a\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs>\n<rect x=\"0\" y=\"0\" width=\"900\" height=\"560\" fill=\"#ffffff\"/>\n<rect x=\"20\" y=\"20\" width=\"120\" height=\"60\" rx=\"8\" fill=\"#f1f3f5\" stroke=\"#7b8794\"/>\n<text x=\"80\" y=\"47\" text-anchor=\"middle\" font-size=\"14\" fill=\"#1f2933\">利用者</text>\n<text x=\"80\" y=\"66\" text-anchor=\"middle\" font-size=\"11\" fill=\"#52606d\">マウス・キーボード</text>\n<rect x=\"170\" y=\"14\" width=\"500\" height=\"250\" rx=\"10\" fill=\"#eef4fa\" stroke=\"#4a6f94\"/>\n<text x=\"185\" y=\"36\" font-size=\"14\" font-weight=\"bold\" fill=\"#2f4f6f\">BuildingSim.App (WinForms, net10.0-windows)</text>\n<rect x=\"185\" y=\"48\" width=\"230\" height=\"96\" rx=\"6\" fill=\"#ffffff\" stroke=\"#8aa4bf\"/>\n<text x=\"300\" y=\"68\" text-anchor=\"middle\" font-size=\"12.5\" font-weight=\"bold\" fill=\"#1f2933\">MainForm (partial 5 ファイル)</text>\n<text x=\"300\" y=\"88\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">メニュー / 左パネル (パラメーター)</text>\n<text x=\"300\" y=\"104\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">12 タブ / 状態バー</text>\n<text x=\"300\" y=\"120\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">計算の起動・CSV/PNG/PDF 保存</text>\n<text x=\"300\" y=\"136\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">--capture 自動確認</text>\n<rect x=\"425\" y=\"48\" width=\"230\" height=\"96\" rx=\"6\" fill=\"#ffffff\" stroke=\"#8aa4bf\"/>\n<text x=\"540\" y=\"68\" text-anchor=\"middle\" font-size=\"12.5\" font-weight=\"bold\" fill=\"#1f2933\">描画部品</text>\n<text x=\"540\" y=\"88\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">ViewportControl (3D 表示)</text>\n<text x=\"540\" y=\"104\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">DrawingCanvas (2D 図)</text>\n<text x=\"540\" y=\"120\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">Drawings / DrawingsCost</text>\n<text x=\"540\" y=\"136\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">DrawingsRegion / RegionMap</text>\n<rect x=\"185\" y=\"156\" width=\"470\" height=\"96\" rx=\"6\" fill=\"#ffffff\" stroke=\"#8aa4bf\"/>\n<text x=\"420\" y=\"176\" text-anchor=\"middle\" font-size=\"12.5\" font-weight=\"bold\" fill=\"#1f2933\">画面の状態 (メモリ上)</text>\n<text x=\"420\" y=\"196\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">BuildingParameters / BuildingModel / ClimateData / 周辺建物</text>\n<text x=\"420\" y=\"212\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">各計算結果 (日影・日射・熱負荷・地震・積算・見積・工程)</text>\n<text x=\"420\" y=\"228\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">単価の上書き・諸経費率・工程条件・実績進捗・地域調査結果</text>\n<text x=\"420\" y=\"244\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">データベースは使わない</text>\n<rect x=\"170\" y=\"290\" width=\"500\" height=\"142\" rx=\"10\" fill=\"#eef7f2\" stroke=\"#3d7f62\"/>\n<text x=\"185\" y=\"312\" font-size=\"14\" font-weight=\"bold\" fill=\"#1f5a44\">BuildingSim.Core (クラスライブラリ, net10.0, UI なし)</text>\n<g font-size=\"11.5\" fill=\"#1f2933\">\n<rect x=\"185\" y=\"324\" width=\"112\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"241\" y=\"343\" text-anchor=\"middle\">Model</text><text x=\"241\" y=\"359\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">形状生成・保存</text>\n<rect x=\"303\" y=\"324\" width=\"112\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"359\" y=\"343\" text-anchor=\"middle\">Geometry</text><text x=\"359\" y=\"359\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">Vec・Mesh・多角形</text>\n<rect x=\"421\" y=\"324\" width=\"112\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"477\" y=\"343\" text-anchor=\"middle\">Rendering</text><text x=\"477\" y=\"359\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">Zバッファ・影</text>\n<rect x=\"539\" y=\"324\" width=\"116\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"597\" y=\"343\" text-anchor=\"middle\">Simulation</text><text x=\"597\" y=\"359\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">太陽・日影・日射等</text>\n<rect x=\"185\" y=\"378\" width=\"112\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"241\" y=\"397\" text-anchor=\"middle\">Cost</text><text x=\"241\" y=\"413\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">積算・見積</text>\n<rect x=\"303\" y=\"378\" width=\"112\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"359\" y=\"397\" text-anchor=\"middle\">Schedule</text><text x=\"359\" y=\"413\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">CPM・施工ステップ</text>\n<rect x=\"421\" y=\"378\" width=\"112\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"477\" y=\"397\" text-anchor=\"middle\">Export</text><text x=\"477\" y=\"413\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">OBJ/STL/DXF/CSV/PDF</text>\n<rect x=\"539\" y=\"378\" width=\"116\" height=\"44\" rx=\"5\" fill=\"#ffffff\" stroke=\"#7fb39b\"/><text x=\"597\" y=\"397\" text-anchor=\"middle\">PublicData</text><text x=\"597\" y=\"413\" text-anchor=\"middle\" font-size=\"10\" fill=\"#52606d\">公開API・キャッシュ</text>\n</g>\n<rect x=\"185\" y=\"452\" width=\"470\" height=\"92\" rx=\"6\" fill=\"#ffffff\" stroke=\"#9db8ab\" stroke-dasharray=\"4 3\"/>\n<text x=\"420\" y=\"472\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f2933\">BuildingSim.Tests (xUnit 2.9.3, net10.0)</text>\n<text x=\"420\" y=\"492\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">Core を参照する単体テスト 6 ファイル・91 メソッド・121 ケース</text>\n<text x=\"420\" y=\"510\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">通信は偽の HttpMessageHandler で置き換え</text>\n<text x=\"420\" y=\"528\" text-anchor=\"middle\" font-size=\"11\" fill=\"#323f4b\">(App プロジェクトは参照しない)</text>\n<rect x=\"700\" y=\"20\" width=\"180\" height=\"300\" rx=\"10\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/>\n<text x=\"790\" y=\"42\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#6b5330\">外部の公開データ (HTTPS)</text>\n<g font-size=\"10.5\" fill=\"#3e3424\">\n<text x=\"712\" y=\"64\">国土地理院 住所検索・標高</text>\n<text x=\"712\" y=\"82\">国土地理院 逆ジオコーダ</text>\n<text x=\"712\" y=\"100\">地理院タイル (淡色地図)</text>\n<text x=\"712\" y=\"118\">Open-Meteo 過去気象 API</text>\n<text x=\"712\" y=\"136\">OpenStreetMap Overpass API</text>\n<text x=\"712\" y=\"154\">  (予備サーバー 1 か所)</text>\n<text x=\"712\" y=\"172\">総務省 住民基本台帳 (xlsx)</text>\n<text x=\"712\" y=\"190\">e-Stat 統計LOD (SPARQL)</text>\n<text x=\"712\" y=\"208\">HeartRails Express (駅)</text>\n<text x=\"712\" y=\"226\">ハザードマップポータル タイル</text>\n<text x=\"712\" y=\"244\">Wikipedia / Wikidata</text>\n<text x=\"712\" y=\"270\" fill=\"#6b5330\">API キー・認証は不要</text>\n<text x=\"712\" y=\"288\" fill=\"#6b5330\">タイムアウト 90 秒</text>\n</g>\n<rect x=\"700\" y=\"340\" width=\"180\" height=\"200\" rx=\"10\" fill=\"#f4f4f4\" stroke=\"#7b8794\"/>\n<text x=\"790\" y=\"362\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#323f4b\">ローカルのファイル</text>\n<g font-size=\"10.5\" fill=\"#323f4b\">\n<text x=\"712\" y=\"386\">%LOCALAPPDATA%\\BuildingSim</text>\n<text x=\"724\" y=\"402\">\\cache (*.json / *.bin)</text>\n<text x=\"712\" y=\"426\">ドキュメント\\BuildingSim</text>\n<text x=\"724\" y=\"442\">(保存ダイアログの既定)</text>\n<text x=\"712\" y=\"466\">*.bsim.json (プロジェクト)</text>\n<text x=\"712\" y=\"486\">PNG / CSV / OBJ+MTL</text>\n<text x=\"712\" y=\"504\">STL / DXF / PDF</text>\n<text x=\"712\" y=\"526\">--capture 出力フォルダー</text>\n</g>\n<line x1=\"140\" y1=\"50\" x2=\"168\" y2=\"50\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#a)\"/>\n<line x1=\"420\" y1=\"264\" x2=\"420\" y2=\"288\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#a)\"/>\n<text x=\"428\" y=\"281\" font-size=\"10.5\" fill=\"#52606d\">プロジェクト参照</text>\n<line x1=\"420\" y1=\"452\" x2=\"420\" y2=\"434\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#a)\"/>\n<line x1=\"655\" y1=\"400\" x2=\"698\" y2=\"200\" stroke=\"#a88a5b\" stroke-width=\"1.6\" marker-end=\"url(#a)\"/>\n<line x1=\"655\" y1=\"410\" x2=\"698\" y2=\"420\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#a)\"/>\n<line x1=\"670\" y1=\"200\" x2=\"698\" y2=\"470\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#a)\"/>\n<text x=\"610\" y=\"282\" font-size=\"10\" fill=\"#52606d\">保存・書き出し</text>\n</svg>",
+       "cap": "システム構成図",
+       "desc": "WinForms の画面プロジェクト (App) が計算部のクラスライブラリ (Core) を参照する 2 層構成である。Core は UI に依存せず、公開データの取得とキャッシュ、各種計算、ファイル書き出しを受け持つ。テストは Core だけを参照する。"
+      },
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 430\" width=\"900\" height=\"430\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\">\n<defs><marker id=\"b\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs>\n<rect width=\"900\" height=\"430\" fill=\"#ffffff\"/>\n<g font-size=\"11.5\" fill=\"#1f2933\">\n<rect x=\"20\" y=\"40\" width=\"150\" height=\"70\" rx=\"8\" fill=\"#f1f3f5\" stroke=\"#7b8794\"/>\n<text x=\"95\" y=\"66\" text-anchor=\"middle\" font-weight=\"bold\">左パネルの入力</text>\n<text x=\"95\" y=\"84\" text-anchor=\"middle\" font-size=\"10.5\">変更から 0.25 秒後に</text>\n<text x=\"95\" y=\"99\" text-anchor=\"middle\" font-size=\"10.5\">再生成 (Regenerate)</text>\n<rect x=\"210\" y=\"40\" width=\"160\" height=\"70\" rx=\"8\" fill=\"#eef4fa\" stroke=\"#4a6f94\"/>\n<text x=\"290\" y=\"62\" text-anchor=\"middle\" font-weight=\"bold\">BuildingGenerator</text>\n<text x=\"290\" y=\"80\" text-anchor=\"middle\" font-size=\"10.5\">Normalized → Footprint</text>\n<text x=\"290\" y=\"96\" text-anchor=\"middle\" font-size=\"10.5\">→ 壁・床・屋根・庇 → 回転</text>\n<rect x=\"410\" y=\"40\" width=\"160\" height=\"70\" rx=\"8\" fill=\"#eef4fa\" stroke=\"#4a6f94\"/>\n<text x=\"490\" y=\"62\" text-anchor=\"middle\" font-weight=\"bold\">BuildingModel</text>\n<text x=\"490\" y=\"80\" text-anchor=\"middle\" font-size=\"10.5\">Mesh (三角形・線)</text>\n<text x=\"490\" y=\"96\" text-anchor=\"middle\" font-size=\"10.5\">SurfaceCell・Levels</text>\n<line x1=\"170\" y1=\"75\" x2=\"208\" y2=\"75\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#b)\"/>\n<line x1=\"370\" y1=\"75\" x2=\"408\" y2=\"75\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#b)\"/>\n<text x=\"610\" y=\"30\" font-size=\"12\" font-weight=\"bold\" fill=\"#1f5a44\">自動で再計算</text>\n<rect x=\"610\" y=\"40\" width=\"270\" height=\"34\" rx=\"6\" fill=\"#eef7f2\" stroke=\"#3d7f62\"/>\n<text x=\"745\" y=\"62\" text-anchor=\"middle\">3D 表示 / 図面 (平面・立面)</text>\n<rect x=\"610\" y=\"80\" width=\"270\" height=\"34\" rx=\"6\" fill=\"#eef7f2\" stroke=\"#3d7f62\"/>\n<text x=\"745\" y=\"102\" text-anchor=\"middle\">積算 → 見積 → 工程 (CPM) → 施工ステップ</text>\n<line x1=\"570\" y1=\"70\" x2=\"608\" y2=\"57\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#b)\"/>\n<line x1=\"570\" y1=\"85\" x2=\"608\" y2=\"97\" stroke=\"#5b6b7b\" stroke-width=\"1.6\" marker-end=\"url(#b)\"/>\n<text x=\"610\" y=\"148\" font-size=\"12\" font-weight=\"bold\" fill=\"#6b5330\">ボタンで計算 (結果は再生成で破棄)</text>\n<rect x=\"610\" y=\"158\" width=\"270\" height=\"30\" rx=\"6\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/><text x=\"745\" y=\"178\" text-anchor=\"middle\">日影 (ShadowStudy, 並列)</text>\n<rect x=\"610\" y=\"194\" width=\"270\" height=\"30\" rx=\"6\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/><text x=\"745\" y=\"214\" text-anchor=\"middle\">日射 (SolarStudy, 最大 4 並列)</text>\n<rect x=\"610\" y=\"230\" width=\"270\" height=\"30\" rx=\"6\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/><text x=\"745\" y=\"250\" text-anchor=\"middle\">熱負荷 (年間日射 + ThermalLoad)</text>\n<rect x=\"610\" y=\"266\" width=\"270\" height=\"30\" rx=\"6\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/><text x=\"745\" y=\"286\" text-anchor=\"middle\">地震 (SeismicAnalysis)</text>\n<line x1=\"490\" y1=\"110\" x2=\"608\" y2=\"173\" stroke=\"#5b6b7b\" stroke-width=\"1.4\" marker-end=\"url(#b)\"/>\n<line x1=\"490\" y1=\"110\" x2=\"608\" y2=\"281\" stroke=\"#5b6b7b\" stroke-width=\"1.4\" marker-end=\"url(#b)\"/>\n<rect x=\"20\" y=\"170\" width=\"350\" height=\"126\" rx=\"8\" fill=\"#f7f7f2\" stroke=\"#9a9a7a\"/>\n<text x=\"195\" y=\"192\" text-anchor=\"middle\" font-weight=\"bold\">公開情報の取得 (PublicDataClient)</text>\n<text x=\"34\" y=\"214\" font-size=\"10.5\">住所検索 → 地点 (緯度・経度) を左パネルへ</text>\n<text x=\"34\" y=\"232\" font-size=\"10.5\">気象 (Open-Meteo) → ClimateData (日射補正・熱負荷)</text>\n<text x=\"34\" y=\"250\" font-size=\"10.5\">周辺建物 (Overpass) → 3D・日影・日射の遮へい物</text>\n<text x=\"34\" y=\"268\" font-size=\"10.5\">地域情報 (RegionCollector) → 別紙 6 ページ</text>\n<text x=\"34\" y=\"286\" font-size=\"10.5\">取得結果はファイルキャッシュへ</text>\n<line x1=\"370\" y1=\"210\" x2=\"420\" y2=\"112\" stroke=\"#5b6b7b\" stroke-width=\"1.4\" marker-end=\"url(#b)\"/>\n<rect x=\"20\" y=\"330\" width=\"860\" height=\"80\" rx=\"8\" fill=\"#f4f6f8\" stroke=\"#7b8794\"/>\n<text x=\"450\" y=\"352\" text-anchor=\"middle\" font-weight=\"bold\">出力</text>\n<text x=\"450\" y=\"374\" text-anchor=\"middle\" font-size=\"10.5\">PNG (各タブ・見積書・工程表・別紙ページ) / CSV 7 種 (日影・日射・熱負荷・地震・積算・見積内訳・工程表)</text>\n<text x=\"450\" y=\"394\" text-anchor=\"middle\" font-size=\"10.5\">OBJ+MTL / STL (mm) / DXF R12 (mm) / PDF (見積書・別紙) / *.bsim.json (建物・見積・工程の条件と実績)</text>\n<line x1=\"745\" y1=\"296\" x2=\"745\" y2=\"328\" stroke=\"#5b6b7b\" stroke-width=\"1.4\" marker-end=\"url(#b)\"/>\n</g>\n</svg>",
+       "cap": "処理の流れ (データフロー)",
+       "desc": "入力が変わるとモデルを作り直し、3D・図面・積算・見積・工程は自動で再計算する。日影・日射・熱負荷・地震はボタンで計算し、モデルが変わると結果を破棄する。"
+      }
+     ]
+    },
+    {
+     "title": "技術スタックと版",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "区分",
+         "内容",
+         "根拠"
+        ],
+        "rows": [
+         [
+          "言語",
+          "C# (Nullable 有効・ImplicitUsings 有効)",
+          "各 csproj"
+         ],
+         [
+          "画面",
+          "Windows Forms (UseWindowsForms)、TargetFramework net10.0-windows、OutputType WinExe",
+          "BuildingSim.App.csproj"
+         ],
+         [
+          "計算部",
+          "クラスライブラリ、TargetFramework net10.0 (System.Drawing に依存しない)",
+          "BuildingSim.Core.csproj"
+         ],
+         [
+          "テスト",
+          "xUnit 2.9.3 / xunit.runner.visualstudio 3.1.4 / Microsoft.NET.Test.Sdk 17.14.1 / coverlet.collector 6.0.4",
+          "BuildingSim.Tests.csproj"
+         ],
+         [
+          "ソリューション",
+          "BuildingSim.slnx (src/ に App・Core、tests/ に Tests)",
+          "BuildingSim.slnx"
+         ],
+         [
+          "外部ライブラリ",
+          "実行時の NuGet パッケージ参照は無い。3D 描画・PNG デコード・xlsx 読み取り・DXF・PDF 書き出しはすべて自作",
+          "csproj・Core ソース"
+         ],
+         [
+          "使用 SDK (確認時)",
+          ".NET SDK 10.0.402 で dotnet test が成功 (2026-10-25)",
+          "実行結果"
+         ]
+        ],
+        "widths": [
+         "28mm",
+         "110mm",
+         "42mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "動作環境",
+     "blocks": [
+      {
+       "items": [
+        [
+         "OS",
+         "Windows (WinForms・net10.0-windows のため)。高 DPI は SystemAware、AutoScaleMode = Dpi"
+        ],
+        [
+         "ランタイム",
+         "publish\\BuildingSim.App.runtimeconfig.json は Microsoft.NETCore.App 10.0.0 と Microsoft.WindowsDesktop.App 10.0.0 を要求する (フレームワーク依存の配置)"
+        ],
+        [
+         "画面サイズ",
+         "起動時 1440×900、最小 1100×700、画面中央に表示"
+        ],
+        [
+         "CPU",
+         "日影は Parallel.For、日射は最大 4 スレッドで並列計算する。README の実測 (Intel N95 / Release): 12 階オフィスの 3D 描画 0.1〜0.4 秒、日影図 0.1〜0.4 秒、年間日射 2.5 秒 (周辺建物込み 4.5 秒)"
+        ],
+        [
+         "ネットワーク",
+         "公開情報の取得・地域調査のときだけ HTTPS で外部へ接続する。HttpClient のタイムアウトは 90 秒"
+        ],
+        [
+         "フォント",
+         "Yu Gothic UI / Yu Mincho (見積書の表題) / Consolas (取得ログ)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "ソリューション・フォルダー構成",
+     "blocks": [
+      {
+       "code": "building-3d-simulator\\\n├ BuildingSim.slnx            ソリューション (App / Core / Tests の 3 プロジェクト)\n├ README.md                   概要・起動・構成・出典\n├ DrawingsCost.cs             ※ 3 バイト (UTF-8 BOM のみ) の空ファイル。ビルド対象外\n├ MainForm.CostTabs.cs        ※ 同上\n├ MainForm.RegionTab.cs       ※ 同上\n├ src\\BuildingSim.App\\        WinForms 画面 (13 ファイル)\n│  └ Controls\\ViewportControl.cs\n├ src\\BuildingSim.Core\\       計算部 (32 ファイル)\n│  ├ Cost  Export  Geometry  Model  PublicData  Rendering  Schedule  Simulation\n├ tests\\BuildingSim.Tests\\    xUnit テスト (6 ファイル)\n├ publish\\                    配置済みの実行ファイル (BuildingSim.App.exe ほか)\n├ screenshots\\                --capture の出力 (全タブの PNG・OBJ/STL/DXF・PDF・log.txt)\n└ docs\\                       既存の機能説明書 (pptx / PDF) と作成用スクリプト docs\\build"
+      },
+      {
+       "note": "リポジトリ直下の DrawingsCost.cs・MainForm.CostTabs.cs・MainForm.RegionTab.cs は中身が UTF-8 の BOM (EF BB BF) だけの 3 バイトのファイルである。SDK 形式の csproj は自分のフォルダー配下の .cs だけを既定でコンパイルするため、src\\BuildingSim.App の外にあるこれらはどのプロジェクトにも含まれず、ビルドに影響しない。同名の実体は src\\BuildingSim.App\\ にある。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "機能仕様",
+   "sections": [
+    {
+     "title": "機能一覧",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ID",
+         "機能",
+         "概要",
+         "主なクラス・メソッド"
+        ],
+        "rows": [
+         [
+          "F01",
+          "建物モデル生成",
+          "左パネルのパラメーターから 3D モデル (三角形・CAD 線・外皮区画) を生成",
+          "MainForm.Regenerate / BuildingGenerator"
+         ],
+         [
+          "F02",
+          "プリセット適用",
+          "代表的な建物 6 種の値を一括設定 (地点・地域係数・地盤は維持)",
+          "Presets / CopySiteTo"
+         ],
+         [
+          "F03",
+          "3D 表示",
+          "4 表示モード・投影切替・影・周辺建物・高画質・視点 7 種・マウス操作",
+          "ViewportControl / SoftwareRenderer"
+         ],
+         [
+          "F04",
+          "太陽位置と 1 日の再生",
+          "日付・時刻から太陽高度と方位を求め影を描く。日の出〜日の入りを再生",
+          "SunPosition / TogglePlay"
+         ],
+         [
+          "F05",
+          "図面表示",
+          "配置図・1 階平面図、4 面の立面図 (陰線処理)",
+          "Drawings.PaintPlan / PaintElevation"
+         ],
+         [
+          "F06",
+          "日影計算",
+          "時刻日影線・等時間日影線、5〜10m / 10m 超の最大日影時間と規制判定",
+          "ShadowStudy / Contour"
+         ],
+         [
+          "F07",
+          "日射計算",
+          "外皮区画ごとの日射量 (年間・夏至・冬至・春分・指定日)、方位別集計",
+          "SolarStudy / ShadowMap"
+         ],
+         [
+          "F08",
+          "熱負荷計算",
+          "UA 値・月別暖冷房負荷 (月別法の簡略化)",
+          "ThermalLoad"
+         ],
+         [
+          "F09",
+          "地震力計算",
+          "Ai 分布・層せん断力・層間変形角・誇張変形図",
+          "SeismicAnalysis"
+         ],
+         [
+          "F10",
+          "積算",
+          "モデル寸法から工種別の工事数量 (最大 40 項目) と算出根拠",
+          "QuantityTakeoff"
+         ],
+         [
+          "F11",
+          "見積",
+          "数量×単価 (上書き可)+諸経費 3 区分+消費税、A4 見積書",
+          "Estimator / Drawings.PaintQuote"
+         ],
+         [
+          "F12",
+          "工程管理",
+          "歩掛りから日数、CPM、稼働日カレンダー、実績進捗・遅れ・出来高 S カーブ",
+          "Scheduler / WorkCalendar"
+         ],
+         [
+          "F13",
+          "施工ステップ 3D",
+          "指定日の建物の姿 (根切り・基礎・躯体・屋根・外装・足場) を表示",
+          "ConstructionStage"
+         ],
+         [
+          "F14",
+          "公開情報の取得",
+          "住所検索・標高・過去気象・周辺建物の取得、内蔵気象への切替",
+          "PublicDataClient"
+         ],
+         [
+          "F15",
+          "地域調査 (見積別紙)",
+          "人口・交通・施設・特色・ハザード・周辺環境・要確認事項を集め A4 6 ページを作る",
+          "RegionCollector / DrawingsRegion"
+         ],
+         [
+          "F16",
+          "プロジェクト保存・読込",
+          "建物・見積条件・単価上書き・工程条件・実績を *.bsim.json で保存/読込 (旧形式も可)",
+          "ProjectFile"
+         ],
+         [
+          "F17",
+          "3D / CAD 書き出し",
+          "OBJ+MTL (m, Y-up)、バイナリ STL (mm)、DXF R12 (mm, Shift_JIS)",
+          "Exporters"
+         ],
+         [
+          "F18",
+          "画像・CSV・PDF 保存",
+          "各タブの PNG、CSV 7 種、見積書・別紙の PDF",
+          "Ui.SaveDialog / Exporters.WriteCsv / PdfImageWriter"
+         ],
+         [
+          "F19",
+          "キャッシュ削除",
+          "取得済みデータ (*.json・*.bin) を削除",
+          "DataCache.Clear"
+         ],
+         [
+          "F20",
+          "自動確認モード",
+          "--capture で全タブを計算・撮影・書き出しして終了",
+          "MainForm.OnShownAsync"
+         ],
+         [
+          "F21",
+          "解説表示",
+          "考え方・計算方法・出典の解説文を表示",
+          "GuideText"
+         ]
+        ],
+        "widths": [
+         "12mm",
+         "34mm",
+         "86mm",
+         "48mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "機能ごとの処理概要 (1) モデル・表示",
+     "break": true,
+     "blocks": [
+      {
+       "h3": "F01 建物モデル生成"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "BuildingParameters (左パネルの全項目)。ComboBox・NumericUpDown の変更から 250ms 後に Regenerate を実行 (連続入力で何度も計算しないためのタイマー)"
+        ],
+        [
+         "処理",
+         "Normalized で範囲外を丸める → Footprint.Create で平面形状 → 外周ごとに外壁パネル (柱スパンごと×階ごと、窓を開ける) → 床スラブ → 屋根 (陸屋根または勾配屋根) → 庇 (出 0.1m 以上) → 正面の方位に合わせて z 軸回転 (rot = 180 − FrontAzimuth)"
+        ],
+        [
+         "出力",
+         "BuildingModel (Mesh・SurfaceCell 一覧・WorldRings・Levels・Notes)。続けて周辺建物メッシュ・地面メッシュを作り、積算・見積・工程を再計算し、モデルの概要 (建築面積・延床面積・軒高・最高高さ・外壁/窓面積・建ぺい率・容積率・三角形数・外皮区画数・気象の出典・周辺建物数) を表示"
+        ],
+        [
+         "例外",
+         "丸めた内容と「勾配屋根は矩形のみ対応のため陸屋根で生成」を Notes に積み、状態バーに表示。モデルの大きさが 25% を超えて変わったら視点を合わせ直す"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F03 3D 表示・F04 太陽位置"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "表示モード・投影・影・周辺建物・高画質の各設定、視点ボタン、マウス (左ドラッグ回転・右ドラッグ移動・ホイール拡大縮小・ダブルクリック全体)、日付・時刻 (4:00〜20:00 を 10 分刻みのトラックバー)"
+        ],
+        [
+         "処理",
+         "SoftwareRenderer が Zバッファ法で三角形を塗り、シャドウマップ (解像度 2048) で影を判定。ドラッグ中は半分の解像度・影 1024 以下で描き、180ms 操作が無ければ高品質で描き直す。高画質は 2 倍で描いて縮小"
+        ],
+        [
+         "出力",
+         "3D 画像と情報欄 (地点・日時・太陽高度/方位・用途/構造/階数/高さ)、方位記号、状態バーの描画時間 (ms)"
+        ],
+        [
+         "例外",
+         "太陽が地平線の下なら「(夜)」と表示。日の出・日の入りが無い (白夜・極夜) 場合はトラックバーの範囲で再生"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F05 図面表示"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "図面の種類 (配置図・1 階平面図 / 正面・右側面・背面・左側面 立面図)、周辺建物の表示"
+        ],
+        [
+         "処理",
+         "立面図は ElevationCamera (平行投影) と SoftwareRenderer.VisibleEdges で見える線だけを求め、向きごとにキャッシュ (モデル再生成で破棄)"
+        ],
+        [
+         "出力",
+         "DrawingCanvas への描画、PNG 保存 (1600×1100)、DXF 書き出し (F17)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "機能ごとの処理概要 (2) シミュレーション",
+     "break": true,
+     "blocks": [
+      {
+       "h3": "F06 日影計算"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "測定日 (冬至 12/22・夏至 6/21・春分 3/20・左で選んだ日付)、測定面 GL+1.5/4.0/6.5m (既定 4.0)、刻み 5/10/15/30 分 (既定 10)、規制 3h/2h・4h/2.5h・5h/3h (既定 4h/2.5h)、真太陽時 8〜16 時 (既定オン)、周辺建物の影を含めるか"
+        ],
+        [
+         "処理",
+         "別スレッド (Task.Run) で ShadowStudy.Run。処理内容は 7.2 節"
+        ],
+        [
+         "出力",
+         "日影図 (日影時間の色分け 6 段階、時刻日影線、等時間日影線、5m/10m ライン、判定)、状態バーに計算時間と最大日影時間"
+        ],
+        [
+         "例外",
+         "計算中はボタンを無効化 (finally で戻す)。catch は無い"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F07 日射計算"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "期間 (年間・夏至の 1 日・冬至の 1 日・春分の 1 日・左で選んだ日付)、気象データの日射量で補正 (既定オン)、周辺建物の影を考慮 (既定オン)"
+        ],
+        [
+         "処理",
+         "別スレッドで SolarStudy.Run (7.3 節)。進捗をプログレスバーに表示"
+        ],
+        [
+         "出力",
+         "ヒートマップ (kWh/m²、青→赤の 6 色補間)、方位別集計 (方位・面積・平均・合計 MWh)、最大/最小、外壁で一番日射が多い方位"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F08 熱負荷計算"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "暖房設定 10〜26℃ (既定 20)、冷房設定 22〜30℃ (既定 26)、換気回数 0〜5 回/h (0 = 用途の既定)、現在の気象データ、外皮性能"
+        ],
+        [
+         "処理",
+         "年間の日射結果があれば再利用し、無ければ年間日射をシャドウマップ解像度 384 で計算してから ThermalLoad.Run (7.4 節)"
+        ],
+        [
+         "出力",
+         "月別の暖房・冷房負荷グラフ、外皮の一覧 (項目・U 値・面積・UA)、ΣUA・換気の熱損失係数・UA 値・時定数・年間暖冷房・床面積あたり・年間日射取得・内部発熱"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F09 地震力計算"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "C0 = 0.2 (中地震) / 1.0 (大地震の目安)、揺れの方向 (間口 / 奥行)、剛性の倍率 0.2〜5 (既定 1)、変形の誇張 0〜2000 (0 = 自動)、地震地域係数 Z、地盤種別"
+        ],
+        [
+         "処理",
+         "SeismicAnalysis.Run (7.5 節) を画面スレッドで実行し、変形メッシュを作る。自動倍率は 0.06×軒高 ÷ 頂部変位 以下で {10,20,50,100,200,500,1000,2000} の最大値"
+        ],
+        [
+         "出力",
+         "変形図 (層間変形角で着色、赤ほど 1/200 に近い)、層せん断力と層間変形角のグラフ、13 列の表 (階・床高さ・階高・重量・ΣW・αi・Ai・Ci・Qi・剛性・層間変位・層間変形角・判定)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "機能ごとの処理概要 (3) 積算・見積・工程",
+     "break": true,
+     "blocks": [
+      {
+       "h3": "F10 積算・F11 見積"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "BuildingModel、見積設定 (地域・時期係数 0.5〜2.0 既定 1.0、共通仮設費 0〜30% 既定 5、現場管理費 0〜30% 既定 8、一般管理費等 0〜30% 既定 7)、単価の上書き (見積表の「単価」列だけ編集可)"
+        ],
+        [
+         "処理",
+         "モデル再生成・設定変更・単価編集のたびに QuantityTakeoff.Run → Estimator.Run → Scheduler.Build を順に実行 (7.6・7.7 節)。単価編集は CellEndEdit の後に BeginInvoke で再計算"
+        ],
+        [
+         "出力",
+         "積算表 (工種・記号・項目・仕様・数量・単位・算出根拠) と主要数量の要約、見積表 (工種小計・明細・直接工事費〜合計)、A4 見積書イメージ (御見積金額・工事概要・工期・工種別内訳・構成比・建築着工統計との比較・添付資料)"
+        ],
+        [
+         "例外",
+         "単価が数値でない・負の値なら「単価は数値で入力してください。」と表示し上書きしない。上書きした単価のセルは橙色"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F12 工程管理・F13 施工ステップ"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "着工日 (既定 2026-11-02)、休日 (週休 2 日 / 週休 1 日)、作業員 (少なめ×0.7 / 標準 / 多め×1.5)、基準日、実績% (「実績%」列だけ編集可)、施工ステップの表示日 (トラックバー)、実績で表示"
+        ],
+        [
+         "処理",
+         "Scheduler.Build (7.8 節)。「基準日まで予定どおり進んだことにする」は予定進捗を実績に入れ、基準日に進行中のクリティカル作業 1 つを 2 割遅らせる。「実績をクリア」は実績を全削除"
+        ],
+        [
+         "出力",
+         "作業表 (作業・開始・完了・日数・余裕・予定%・実績%・状況)、ガントチャート (クリティカルパス・実績・余裕)、出来高 S カーブ、施工ステップ 3D と情報欄 (出来高・作業中の工事 4 件まで)"
+        ],
+        [
+         "例外",
+         "実績% は 0〜100 に丸める。空欄にするとその作業の実績を削除。クリティカル作業名は赤字、状況「遅れ」は赤・「完了」は緑"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "機能ごとの処理概要 (4) 公開データ・ファイル",
+     "break": true,
+     "blocks": [
+      {
+       "h3": "F14 公開情報の取得"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "住所・地名 (Enter でも検索)、気象の年 (1990〜前年、既定 前年)、周辺建物の半径 30〜500m (既定 150)"
+        ],
+        [
+         "処理",
+         "住所検索の候補 (最大 200 件) から選ぶと緯度・経度を設定し地点名を候補名にする。標高・気象・周辺建物を個別または「まとめて取得」で順に取得。気象を取得すると熱負荷結果を破棄する"
+        ],
+        [
+         "出力",
+         "候補一覧、月別気象表 (月・平均気温・日射・平均風速・降水量・年)、出典と期間、取得ログ (URL・キャッシュ利用)"
+        ],
+        [
+         "例外",
+         "各取得は try/catch でログに「…に失敗」と書き、気象は内蔵の概略値を使い続ける。地点が変わると周辺建物と地域調査結果を消去し、気象を内蔵の最寄り都市に戻す"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F15 地域調査 (見積別紙)"
+      },
+      {
+       "items": [
+        [
+         "入力",
+         "現在の緯度・経度と地点名 (LocationName)"
+        ],
+        [
+         "処理",
+         "RegionCollector.CollectAsync が 8 つの情報源を順に取得 (7.9 節)。続けて位置図 (ズーム 16、1080×560) とハザード重ね図 (ズーム 15、1080×470、洪水・土石流・急傾斜・地すべりの 4 レイヤーを不透明度 0.62) を地理院タイルから作る"
+        ],
+        [
+         "出力",
+         "A4 6 ページ (1240×1754 px = 150dpi 相当): 1 所在地と調査結果の要点 / 2 人口と人口動態 / 3 交通アクセスと公共施設 / 4 地域の特色 / 5 重要事項 (不利益事項) の確認 / 6 自動で確認できない事項と出典。見積書の備考に添付資料名が入る"
+        ],
+        [
+         "例外",
+         "情報源ごとに独立して取得し、失敗は Errors に記録して 6 ページに「取得できなかった情報」として記載。地図の失敗も Errors に追加"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "h3": "F16 プロジェクト保存・読込 / F17・F18 書き出し"
+      },
+      {
+       "items": [
+        [
+         "保存",
+         "現在の BuildingParameters・EstimateSettings・単価上書き・ScheduleSettings・実績進捗を ProjectFile (Version 2) として JSON 保存。ファイル名の既定は building.bsim.json (前回のファイル名があればそれ)"
+        ],
+        [
+         "読込",
+         "ルートに Parameters があれば新形式、無ければ旧形式 (BuildingParameters だけの JSON) として読む。読込時は周辺建物を消し、気象を内蔵の最寄り都市に戻す。失敗は MessageBox「読み込みエラー」"
+        ],
+        [
+         "書き出し",
+         "保存ダイアログの既定ファイル名は「名前_yyyyMMdd_HHmmss.拡張子」、既定フォルダーはドキュメント\\BuildingSim。計算前に CSV・PNG を保存しようとすると「先に…を計算してください。」と表示"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "画面仕様",
+   "sections": [
+    {
+     "title": "画面一覧",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "ID",
+         "画面",
+         "クラス / ファイル",
+         "役割"
+        ],
+        "rows": [
+         [
+          "S00",
+          "メイン画面",
+          "MainForm.cs",
+          "メニュー・左パネル・タブ・状態バーを持つ唯一のフォーム"
+         ],
+         [
+          "T01",
+          "3D モデル",
+          "MainForm.Tabs.cs Build3DTab",
+          "3D 表示・太陽と影・視点"
+         ],
+         [
+          "T02",
+          "図面 (平面・立面)",
+          "MainForm.Tabs.cs BuildDrawingTab",
+          "配置図・平面図・立面図、DXF"
+         ],
+         [
+          "T03",
+          "日影図",
+          "MainForm.Tabs.cs BuildShadowTab",
+          "日影計算と規制判定"
+         ],
+         [
+          "T04",
+          "日射シミュレーション",
+          "MainForm.Tabs.cs BuildSolarTab",
+          "日射ヒートマップと方位別集計"
+         ],
+         [
+          "T05",
+          "熱負荷",
+          "MainForm.Tabs.cs BuildThermalTab",
+          "月別暖冷房負荷・UA 値"
+         ],
+         [
+          "T06",
+          "地震 (構造)",
+          "MainForm.Tabs.cs BuildSeismicTab",
+          "Ai 分布・変形図"
+         ],
+         [
+          "T07",
+          "積算",
+          "MainForm.CostTabs.cs BuildQuantityTab",
+          "工事数量と算出根拠"
+         ],
+         [
+          "T08",
+          "見積",
+          "MainForm.CostTabs.cs BuildEstimateTab",
+          "内訳・諸経費・見積書"
+         ],
+         [
+          "T09",
+          "地域調査 (見積別紙)",
+          "MainForm.RegionTab.cs BuildRegionTab",
+          "別紙 6 ページの作成・PDF"
+         ],
+         [
+          "T10",
+          "工程管理",
+          "MainForm.CostTabs.cs BuildScheduleTab",
+          "工程表・実績・S カーブ・施工ステップ"
+         ],
+         [
+          "T11",
+          "公開情報の取得",
+          "MainForm.Tabs.cs BuildPublicTab",
+          "住所検索・標高・気象・周辺建物"
+         ],
+         [
+          "T12",
+          "解説",
+          "MainForm.Tabs.cs BuildGuideTab / GuideText.cs",
+          "解説文 (読み取り専用)"
+         ],
+         [
+          "D01",
+          "プロジェクトを開く",
+          "OpenFileDialog (MainForm.OpenParams)",
+          "*.bsim.json / *.json を選ぶ"
+         ],
+         [
+          "D02",
+          "保存・書き出し",
+          "SaveFileDialog (Ui.SaveDialog)",
+          "保存先とファイル名を選ぶ (全保存機能で共通)"
+         ],
+         [
+          "D03",
+          "読み込みエラー",
+          "MessageBox (MainForm.OpenParams)",
+          "読込に失敗した理由を表示"
+         ]
+        ],
+        "widths": [
+         "12mm",
+         "38mm",
+         "70mm",
+         "60mm"
+        ]
+       }
+      },
+      {
+       "p": "画面は MainForm 1 つで、機能はタブで切り替える。独自のダイアログフォームは無く、ファイル選択は標準の OpenFileDialog / SaveFileDialog、エラー表示は MessageBox を使う。"
+      }
+     ]
+    },
+    {
+     "title": "画面構成と遷移",
+     "blocks": [
+      {
+       "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 900 360\" width=\"900\" height=\"360\" font-family=\"Yu Gothic UI, Meiryo, sans-serif\">\n<defs><marker id=\"c\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#5b6b7b\"/></marker></defs>\n<rect width=\"900\" height=\"360\" fill=\"#ffffff\"/>\n<rect x=\"20\" y=\"20\" width=\"560\" height=\"320\" rx=\"6\" fill=\"#ffffff\" stroke=\"#4a6f94\" stroke-width=\"1.5\"/>\n<rect x=\"20\" y=\"20\" width=\"560\" height=\"26\" rx=\"6\" fill=\"#e6edf7\"/>\n<text x=\"32\" y=\"38\" font-size=\"12\" fill=\"#1f2933\">メニュー: ファイル(F) / ヘルプ(H)</text>\n<rect x=\"28\" y=\"54\" width=\"140\" height=\"256\" fill=\"#fafbfc\" stroke=\"#b8c2cc\"/>\n<g font-size=\"10.5\" fill=\"#323f4b\">\n<text x=\"36\" y=\"72\" font-weight=\"bold\">左パネル (幅 330)</text>\n<text x=\"36\" y=\"92\">プリセット</text><text x=\"36\" y=\"110\">建物の形 (15 項目)</text>\n<text x=\"36\" y=\"128\">外皮の性能 (2)</text><text x=\"36\" y=\"146\">敷地・地点 (7)</text>\n<text x=\"36\" y=\"164\">日時 (3D の太陽)</text><text x=\"36\" y=\"182\">モデルの概要</text>\n</g>\n<rect x=\"176\" y=\"54\" width=\"396\" height=\"256\" fill=\"#ffffff\" stroke=\"#b8c2cc\"/>\n<text x=\"186\" y=\"72\" font-size=\"10.5\" font-weight=\"bold\" fill=\"#323f4b\">タブ (12)</text>\n<g font-size=\"10\" fill=\"#1f2933\">\n<rect x=\"186\" y=\"80\" width=\"88\" height=\"22\" fill=\"#eef4fa\" stroke=\"#8aa4bf\"/><text x=\"230\" y=\"95\" text-anchor=\"middle\">T01 3D モデル</text>\n<rect x=\"280\" y=\"80\" width=\"88\" height=\"22\" fill=\"#eef4fa\" stroke=\"#8aa4bf\"/><text x=\"324\" y=\"95\" text-anchor=\"middle\">T02 図面</text>\n<rect x=\"374\" y=\"80\" width=\"88\" height=\"22\" fill=\"#eef4fa\" stroke=\"#8aa4bf\"/><text x=\"418\" y=\"95\" text-anchor=\"middle\">T03 日影図</text>\n<rect x=\"468\" y=\"80\" width=\"96\" height=\"22\" fill=\"#eef4fa\" stroke=\"#8aa4bf\"/><text x=\"516\" y=\"95\" text-anchor=\"middle\">T04 日射</text>\n<rect x=\"186\" y=\"108\" width=\"88\" height=\"22\" fill=\"#eef4fa\" stroke=\"#8aa4bf\"/><text x=\"230\" y=\"123\" text-anchor=\"middle\">T05 熱負荷</text>\n<rect x=\"280\" y=\"108\" width=\"88\" height=\"22\" fill=\"#eef4fa\" stroke=\"#8aa4bf\"/><text x=\"324\" y=\"123\" text-anchor=\"middle\">T06 地震</text>\n<rect x=\"374\" y=\"108\" width=\"88\" height=\"22\" fill=\"#eef7f2\" stroke=\"#7fb39b\"/><text x=\"418\" y=\"123\" text-anchor=\"middle\">T07 積算</text>\n<rect x=\"468\" y=\"108\" width=\"96\" height=\"22\" fill=\"#eef7f2\" stroke=\"#7fb39b\"/><text x=\"516\" y=\"123\" text-anchor=\"middle\">T08 見積</text>\n<rect x=\"186\" y=\"136\" width=\"88\" height=\"22\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/><text x=\"230\" y=\"151\" text-anchor=\"middle\">T09 地域調査</text>\n<rect x=\"280\" y=\"136\" width=\"88\" height=\"22\" fill=\"#eef7f2\" stroke=\"#7fb39b\"/><text x=\"324\" y=\"151\" text-anchor=\"middle\">T10 工程管理</text>\n<rect x=\"374\" y=\"136\" width=\"88\" height=\"22\" fill=\"#fbf6ee\" stroke=\"#a88a5b\"/><text x=\"418\" y=\"151\" text-anchor=\"middle\">T11 公開情報</text>\n<rect x=\"468\" y=\"136\" width=\"96\" height=\"22\" fill=\"#f1f3f5\" stroke=\"#7b8794\"/><text x=\"516\" y=\"151\" text-anchor=\"middle\">T12 解説</text>\n</g>\n<text x=\"186\" y=\"184\" font-size=\"10\" fill=\"#52606d\">各タブ = 上部の操作バー (FlowLayoutPanel) + 本体</text>\n<text x=\"186\" y=\"202\" font-size=\"10\" fill=\"#52606d\">本体 = ViewportControl / DrawingCanvas / DataGridView / ListView</text>\n<rect x=\"20\" y=\"314\" width=\"560\" height=\"26\" fill=\"#f4f6f8\" stroke=\"#b8c2cc\"/>\n<text x=\"32\" y=\"331\" font-size=\"10.5\" fill=\"#323f4b\">状態バー: メッセージ (左) / 描画時間 ms (右)</text>\n<g font-size=\"10.5\" fill=\"#323f4b\">\n<rect x=\"620\" y=\"30\" width=\"260\" height=\"60\" rx=\"6\" fill=\"#f4f4f4\" stroke=\"#7b8794\"/>\n<text x=\"632\" y=\"52\">D01 プロジェクトを開く (OpenFileDialog)</text>\n<text x=\"632\" y=\"72\">D02 保存・書き出し (SaveFileDialog)</text>\n<rect x=\"620\" y=\"104\" width=\"260\" height=\"40\" rx=\"6\" fill=\"#f4f4f4\" stroke=\"#7b8794\"/>\n<text x=\"632\" y=\"128\">D03 読み込みエラー (MessageBox)</text>\n<rect x=\"620\" y=\"158\" width=\"260\" height=\"62\" rx=\"6\" fill=\"#f4f4f4\" stroke=\"#7b8794\"/>\n<text x=\"632\" y=\"180\">T11 → 「地域情報を収集」は</text>\n<text x=\"632\" y=\"198\">T09 へ切り替えて収集する</text>\n<text x=\"632\" y=\"214\" font-size=\"9.5\" fill=\"#52606d\">(ヘルプ「解説を表示」→ T12)</text>\n<rect x=\"620\" y=\"234\" width=\"260\" height=\"62\" rx=\"6\" fill=\"#f4f4f4\" stroke=\"#7b8794\"/>\n<text x=\"632\" y=\"256\">「1日を再生」→ T01 を表示して</text>\n<text x=\"632\" y=\"274\">日の出〜日の入りを 10 分刻みで再生</text>\n</g>\n<line x1=\"580\" y1=\"60\" x2=\"618\" y2=\"60\" stroke=\"#5b6b7b\" stroke-width=\"1.4\" marker-end=\"url(#c)\"/>\n<line x1=\"580\" y1=\"124\" x2=\"618\" y2=\"124\" stroke=\"#5b6b7b\" stroke-width=\"1.4\" marker-end=\"url(#c)\"/>\n</svg>",
+       "cap": "画面構成と遷移",
+       "desc": "メイン画面は上からメニュー、左パネル (スクロール可)、12 タブ、状態バーで構成される。タブ間の移動は利用者が自由に行い、一部のボタンが別のタブへ自動で切り替える。"
+      },
+      {
+       "table": {
+        "head": [
+         "操作",
+         "遷移・動作"
+        ],
+        "rows": [
+         [
+          "ヘルプ → 解説を表示",
+          "T12 解説を選択"
+         ],
+         [
+          "左パネル「▶ 1日を再生」",
+          "T01 3D モデルを選択して再生を始める (ボタンは「■ 停止」に変わる)"
+         ],
+         [
+          "T11「地域情報を収集 (見積の別紙を作る)」/ T09「この地点の地域情報を収集」",
+          "T09 地域調査を選択して収集する"
+         ],
+         [
+          "ファイル → 表示中の画面を PNG で保存",
+          "T01〜T06 は各図を、T08 は見積書 (1240×1754)、T10 は工程表 (1800×1000)、その他のタブは画面全体を保存"
+         ],
+         [
+          "ファイル → プロジェクトを開く / 保存",
+          "D01 / D02 を開く。読込失敗は D03"
+         ]
+        ],
+        "widths": [
+         "70mm",
+         "110mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "共通部分 (メニュー・左パネル・状態バー)",
+     "break": true,
+     "blocks": [
+      {
+       "h3": "メニュー"
+      },
+      {
+       "table": {
+        "head": [
+         "メニュー",
+         "項目",
+         "動作"
+        ],
+        "rows": [
+         [
+          "ファイル(F)",
+          "新規 (既定値に戻す)",
+          "プリセット 3 番目に戻し、見積設定・単価上書き・工程設定・実績を初期化"
+         ],
+         [
+          "",
+          "プロジェクトを開く (建物・見積・工程)...",
+          "F16 読込"
+         ],
+         [
+          "",
+          "プロジェクトを保存 (建物・見積・工程)...",
+          "F16 保存"
+         ],
+         [
+          "",
+          "3D モデルを OBJ で書き出し...",
+          "F17 OBJ+MTL"
+         ],
+         [
+          "",
+          "3D モデルを STL で書き出し (3Dプリンタ用)...",
+          "F17 STL"
+         ],
+         [
+          "",
+          "図面を DXF で書き出し (2D CAD用)...",
+          "F17 DXF"
+         ],
+         [
+          "",
+          "表示中の画面を PNG で保存...",
+          "F18"
+         ],
+         [
+          "",
+          "保存先フォルダを開く",
+          "エクスプローラーでドキュメント\\BuildingSim を開く"
+         ],
+         [
+          "",
+          "終了",
+          "フォームを閉じる"
+         ],
+         [
+          "ヘルプ(H)",
+          "解説を表示",
+          "T12 を選択"
+         ],
+         [
+          "",
+          "キャッシュ (取得済みデータ) を削除",
+          "F19。削除件数をログと状態バーに表示"
+         ]
+        ],
+        "widths": [
+         "26mm",
+         "72mm",
+         "82mm"
+        ]
+       }
+      },
+      {
+       "h3": "左パネルの入力項目と検証規則"
+      },
+      {
+       "p": "数値はすべて NumericUpDown で入力し、最小・最大の範囲外は入力できない。さらにモデル生成時に BuildingParameters.Normalized が同じ範囲に丸め、丸めた内容を注記する。"
+      },
+      {
+       "table": {
+        "head": [
+         "グループ",
+         "項目",
+         "部品",
+         "範囲 / 選択肢",
+         "既定 (画面)",
+         "小数・刻み"
+        ],
+        "rows": [
+         [
+          "プリセット",
+          "代表的な建物 +［適用］",
+          "ComboBox",
+          "6 種 (付録 B)",
+          "オフィスビル (S造 12階)",
+          "—"
+         ],
+         [
+          "建物の形",
+          "用途",
+          "ComboBox",
+          "戸建住宅 / 集合住宅 / 事務所 / 店舗 / 学校",
+          "プリセット値",
+          "—"
+         ],
+         [
+          "",
+          "構造",
+          "ComboBox",
+          "木造 / 鉄骨造 (S造) / 鉄筋コンクリート造 (RC造)",
+          "〃",
+          "—"
+         ],
+         [
+          "",
+          "平面形状",
+          "ComboBox",
+          "矩形 / L字形 / コの字形 / ロの字形 (中庭) / 楕円形",
+          "〃",
+          "—"
+         ],
+         [
+          "",
+          "間口 (m)",
+          "NumericUpDown",
+          "4〜200",
+          "〃",
+          "1 桁・1"
+         ],
+         [
+          "",
+          "奥行 (m)",
+          "NumericUpDown",
+          "4〜200",
+          "〃",
+          "1 桁・1"
+         ],
+         [
+          "",
+          "翼の太さ (短辺比)",
+          "NumericUpDown",
+          "0.20〜0.45",
+          "〃",
+          "2 桁・0.05"
+         ],
+         [
+          "",
+          "階数",
+          "NumericUpDown",
+          "1〜60",
+          "〃",
+          "整数・1"
+         ],
+         [
+          "",
+          "1階の階高 (m)",
+          "NumericUpDown",
+          "2.4〜8",
+          "〃",
+          "2 桁・0.1"
+         ],
+         [
+          "",
+          "基準階の階高 (m)",
+          "NumericUpDown",
+          "2.4〜6",
+          "〃",
+          "2 桁・0.1"
+         ],
+         [
+          "",
+          "屋根",
+          "ComboBox",
+          "陸屋根 (フラット) / 切妻 / 寄棟 / 片流れ",
+          "〃",
+          "—"
+         ],
+         [
+          "",
+          "屋根勾配 (寸)",
+          "NumericUpDown",
+          "0.5〜12",
+          "〃",
+          "1 桁・0.5"
+         ],
+         [
+          "",
+          "窓面積率 (%)",
+          "NumericUpDown",
+          "0〜80",
+          "〃",
+          "整数・5"
+         ],
+         [
+          "",
+          "庇・バルコニーの出 (m)",
+          "NumericUpDown",
+          "0〜3",
+          "〃",
+          "2 桁・0.1"
+         ],
+         [
+          "",
+          "柱スパン (m)",
+          "NumericUpDown",
+          "1.8〜15",
+          "〃",
+          "2 桁・0.3"
+         ],
+         [
+          "",
+          "正面の方位 (180=南)",
+          "NumericUpDown",
+          "0〜359",
+          "〃",
+          "整数・15"
+         ],
+         [
+          "外皮の性能",
+          "断熱",
+          "ComboBox",
+          "無断熱 / 平成4年基準 / 省エネ基準 (等級4) / ZEH (等級5) / HEAT20 G2 (等級6)",
+          "〃",
+          "—"
+         ],
+         [
+          "",
+          "窓ガラス",
+          "ComboBox",
+          "単板 / 複層 / Low-E複層 (複合枠) / Low-E複層 (樹脂枠) / Low-Eトリプル",
+          "〃",
+          "—"
+         ],
+         [
+          "敷地・地点",
+          "地点",
+          "ComboBox",
+          "(手入力・検索結果) + 内蔵 8 都市",
+          "東京 (千代田区)",
+          "—"
+         ],
+         [
+          "",
+          "緯度",
+          "NumericUpDown",
+          "−66〜66",
+          "35.6812",
+          "4 桁・0.01"
+         ],
+         [
+          "",
+          "経度",
+          "NumericUpDown",
+          "−180〜180",
+          "139.7671",
+          "4 桁・0.01"
+         ],
+         [
+          "",
+          "敷地の東西幅 (m)",
+          "NumericUpDown",
+          "5〜500",
+          "プリセット値",
+          "1 桁・1"
+         ],
+         [
+          "",
+          "敷地の南北幅 (m)",
+          "NumericUpDown",
+          "5〜500",
+          "〃",
+          "1 桁・1"
+         ],
+         [
+          "",
+          "地震地域係数",
+          "ComboBox",
+          "Z = 1.0 / 0.9 / 0.8 / 0.7",
+          "1.0",
+          "—"
+         ],
+         [
+          "",
+          "地盤種別",
+          "ComboBox",
+          "第1種 (硬質) / 第2種 (普通) / 第3種 (軟弱)",
+          "第2種",
+          "—"
+         ],
+         [
+          "日時",
+          "日付",
+          "DateTimePicker",
+          "任意 (［冬至］12/22・［夏至］6/21 ボタンあり)",
+          "2026-09-24",
+          "—"
+         ],
+         [
+          "",
+          "時刻",
+          "TrackBar",
+          "4:00〜20:00",
+          "10:00",
+          "10 分"
+         ]
+        ],
+        "widths": [
+         "18mm",
+         "33mm",
+         "30mm",
+         "53mm",
+         "26mm",
+         "20mm"
+        ]
+       }
+      },
+      {
+       "note": "勾配屋根 (切妻・寄棟・片流れ) は矩形のときだけ生成し、それ以外の平面形状では陸屋根に置き換えて注記する。緯度・経度を手で変えると地点は「(手入力・検索結果)」になり、地点名は「北緯… 東経…」になる。"
+      },
+      {
+       "h3": "状態バー"
+      },
+      {
+       "p": "左は処理結果のメッセージ (Spring で伸縮)、右は 3D モデルタブの直近の描画時間「描画 N ms」である。ログ出力 (Log) も同時に状態バーへ表示する。"
+      }
+     ]
+    },
+    {
+     "title": "タブごとの入力項目",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "タブ",
+         "操作バーの部品 (上から順)",
+         "本体"
+        ],
+        "rows": [
+         [
+          "T01",
+          "表示 (陰影+線 / 陰影のみ / ワイヤーフレーム / X 線)、透視投影/平行投影、影、周辺建物、高画質 (2倍描画)、視点 7 ボタン (南東・南西・北東・北西・真上・鳥瞰・人の目線)、画像を保存",
+          "ViewportControl"
+         ],
+         [
+          "T02",
+          "図面 (5 種)、周辺建物を表示、画像を保存、DXF で書き出し、説明ラベル",
+          "DrawingCanvas"
+         ],
+         [
+          "T03",
+          "測定日 (4 種)、測定面 (3 種)、刻み (4 種)、規制 (3 種)、真太陽時 8〜16時、周辺建物の影も含める、日影を計算、画像を保存、CSV",
+          "DrawingCanvas"
+         ],
+         [
+          "T04",
+          "期間 (5 種)、気象データの日射量で補正、周辺建物の影を考慮、日射を計算、進捗バー、画像を保存、CSV、視点 5 ボタン",
+          "ViewportControl + 右に方位別集計 (ListView 4 列) と説明"
+         ],
+         [
+          "T05",
+          "暖房設定 ℃、冷房設定 ℃、換気回数、熱負荷を計算、画像を保存、CSV",
+          "DrawingCanvas + 右に ListView (項目・U 値・面積・UA)"
+         ],
+         [
+          "T06",
+          "C0 (2 種)、揺れの方向 (2 種)、剛性の倍率、変形の誇張、地震力を計算、変形図を保存、グラフを保存、CSV",
+          "変形図・グラフ・DataGridView (13 列)"
+         ],
+         [
+          "T07",
+          "説明ラベル、CSV で保存",
+          "要約ラベル + DataGridView (7 列、読み取り専用)"
+         ],
+         [
+          "T08",
+          "地域・時期係数、共通仮設費 %、現場管理費 %、一般管理費等 %、単価を既定に戻す、見積書を画像保存、見積書＋別紙を PDF 保存、内訳 CSV",
+          "DataGridView (7 列、単価のみ編集) + 見積書"
+         ],
+         [
+          "T09",
+          "この地点の地域情報を収集、ページ (6 種)、◀ ▶、このページを画像保存、別紙を PDF 保存、見積書＋別紙を PDF 保存、進捗ラベル",
+          "DrawingCanvas (A4 ページ)"
+         ],
+         [
+          "T10",
+          "着工日、休日 (2 種)、作業員 (3 種)、基準日、基準日まで予定どおり進んだことにする、実績をクリア、工程表を画像保存、CSV",
+          "DataGridView (8 列、実績%のみ編集) + ガント + S カーブ + 施工ステップ (表示日トラックバー・実績で表示)"
+         ],
+         [
+          "T11",
+          "1 段目: 住所・地名、検索 (国土地理院)、選んだ候補を地点にする、地域情報を収集。2 段目: 気象の年、周辺建物の半径 m、標高、気象 (Open-Meteo)、周辺建物 (OpenStreetMap)、この地点の情報をまとめて取得、周辺建物を消す、内蔵の気象値に戻す",
+          "候補 ListBox (ダブルクリックで地点にする)、月別気象 DataGridView、取得ログ、出典リンク 4 件"
+         ],
+         [
+          "T12",
+          "なし",
+          "読み取り専用 TextBox"
+         ]
+        ],
+        "widths": [
+         "12mm",
+         "118mm",
+         "50mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "画面イメージ",
+     "break": true,
+     "blocks": [
+      {
+       "note": "画面イメージは、リポジトリの screenshots フォルダーにある自動確認モード (--capture) の出力を流用した (2026-09-24 19:30 撮影。src 配下のソースはこれより新しい更新が無いことを確認済み)。左パネルは「中層マンション (RC 8階)」、地点は検索した住所の状態である。"
+      },
+      {
+       "img": "img/s01_3d.png",
+       "cap": "T01 3D モデル",
+       "desc": "左パネルでパラメーターを選び、右の 3D モデルタブで陰影+線の 3D 表示・太陽と影・周辺建物を確認する画面である。上部のバーで表示モード・投影・影・高画質・視点 7 種・画像保存を操作する。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s02_plan.png",
+       "cap": "T02 図面 (配置図・1 階平面図)",
+       "desc": "敷地・建物外形・柱・窓・寸法・方位を描いた配置図と 1 階平面図である。図面の種類の切替、周辺建物の表示、画像保存、DXF 書き出しができる。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s02_elev.png",
+       "cap": "T02 図面 (正面 立面図)",
+       "desc": "平行投影と陰線処理で見える線だけを描いた立面図である。正面・右側面・背面・左側面を切り替えられる。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s03_shadow.png",
+       "cap": "T03 日影図",
+       "desc": "冬至日の真太陽時 8〜16 時の時刻日影線・等時間日影線と、5m/10m ラインでの最大日影時間の判定を表示した画面である。測定日・測定面・刻み・規制値を選んで計算し、PNG と CSV で保存する。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s04_solar.png",
+       "cap": "T04 日射シミュレーション",
+       "desc": "外壁・屋根の区画ごとの受ける日射量をヒートマップで示し、右側に方位別の集計を表示する画面である。期間・実測補正・周辺建物の影を選んで計算する。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s05_thermal.png",
+       "cap": "T05 熱負荷",
+       "desc": "月別の暖房・冷房負荷のグラフと、外皮ごとの U 値・面積・UA と年間の集計値を表示する画面である。暖冷房の設定温度と換気回数を変えて計算する。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s06_seismic.png",
+       "cap": "T06 地震 (構造)",
+       "desc": "層間変形角で色分けした誇張変形図、層せん断力と層間変形角のグラフ、階ごとの計算表を表示する画面である。C0・揺れの方向・剛性の倍率・誇張倍率を選んで計算する。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s07_qty.png",
+       "cap": "T07 積算",
+       "desc": "3D モデルの寸法から拾った工種別の工事数量と算出根拠の式を一覧する画面である。上部に延床面積・外周・杭・EV 台数と主要数量の要約が出る。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s08_est.png",
+       "cap": "T08 見積",
+       "desc": "左に見積内訳 (単価列のみ編集可)、右に A4 見積書のイメージを表示する画面である。地域・時期係数と諸経費率を変えると即座に再計算される。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s09_region.png",
+       "cap": "T09 地域調査 (見積別紙)",
+       "desc": "住所 (地点) から集めた地域情報で作った別紙「立地・地域情報調査書」の 1 ページ目を表示した画面である。ページ切替、ページの画像保存、別紙の PDF 保存、見積書と別紙をまとめた PDF 保存ができる。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s10_sched.png",
+       "cap": "T10 工程管理",
+       "desc": "左に作業表 (実績% のみ編集可)、右上にガントチャート、右下に出来高 S カーブと施工ステップ 3D を表示する画面である。着工日・休日・作業員・基準日を変えて工程を見直す。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s11_public.png",
+       "cap": "T11 公開情報の取得",
+       "desc": "住所検索の候補、月別の気象データ、取得ログを表示する画面である。標高・気象・周辺建物の取得と地域情報の収集を始める。",
+       "width": "92%"
+      },
+      {
+       "img": "img/s12_guide.png",
+       "cap": "T12 解説",
+       "desc": "ツールの考え方、使い方の流れ、各計算の方法と出典をまとめた読み取り専用の解説文である。",
+       "width": "92%"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "データ仕様",
+   "sections": [
+    {
+     "title": "データベース",
+     "blocks": [
+      {
+       "p": "本システムはデータベースを使用しない。SQL Server・SQLite 等への接続処理、接続文字列、DDL、EF Core のモデルはソースコード・設定ファイルのいずれにも存在しない。永続化するデータは 5.2 節のプロジェクトファイル、5.4 節のキャッシュ、5.5 節の書き出しファイルだけである。"
+      },
+      {
+       "note": "テーブル数: 0 (確認したもの: 全 .cs ファイル、3 つの csproj、App.config・appsettings.json の有無 = いずれも無し)。"
+      }
+     ]
+    },
+    {
+     "title": "プロジェクトファイル (*.bsim.json)",
+     "blocks": [
+      {
+       "p": "System.Text.Json で整形出力 (WriteIndented)、列挙型は名前の文字列 (JsonStringEnumConverter)、日本語はエスケープしない (UnsafeRelaxedJsonEscaping)。"
+      },
+      {
+       "table": {
+        "head": [
+         "キー",
+         "型",
+         "既定",
+         "説明"
+        ],
+        "rows": [
+         [
+          "Version",
+          "int",
+          "2",
+          "ファイル形式の版"
+         ],
+         [
+          "Parameters",
+          "BuildingParameters",
+          "—",
+          "建物・外皮・敷地のパラメーター (下表)"
+         ],
+         [
+          "Estimate",
+          "EstimateSettings",
+          "—",
+          "見積の係数と率 (下表)"
+         ],
+         [
+          "UnitPriceOverrides",
+          "Dictionary<string,double>",
+          "{}",
+          "積算コード → 上書きした単価 (円)"
+         ],
+         [
+          "Schedule",
+          "ScheduleSettings",
+          "—",
+          "工程の条件 (下表)"
+         ],
+         [
+          "Progress",
+          "Dictionary<string,double>",
+          "{}",
+          "作業 ID → 実績進捗 (0〜1)"
+         ]
+        ],
+        "widths": [
+         "38mm",
+         "44mm",
+         "16mm",
+         "82mm"
+        ]
+       }
+      },
+      {
+       "h3": "Parameters (BuildingParameters)"
+      },
+      {
+       "table": {
+        "head": [
+         "キー",
+         "型",
+         "既定 (クラス)",
+         "範囲 (Normalized)",
+         "説明"
+        ],
+        "rows": [
+         [
+          "Use",
+          "BuildingUse",
+          "Office",
+          "House/Apartment/Office/Retail/School",
+          "用途"
+         ],
+         [
+          "Structure",
+          "StructureType",
+          "Steel",
+          "Wood/Steel/RC",
+          "構造"
+         ],
+         [
+          "Shape",
+          "FootprintShape",
+          "Rectangle",
+          "Rectangle/LShape/UShape/Courtyard/Ellipse",
+          "平面形状"
+         ],
+         [
+          "Width",
+          "double",
+          "30",
+          "4〜200",
+          "間口 (m)、ローカル x 方向"
+         ],
+         [
+          "Depth",
+          "double",
+          "18",
+          "4〜200",
+          "奥行 (m)"
+         ],
+         [
+          "WingRatio",
+          "double",
+          "0.4",
+          "0.2〜0.45",
+          "翼の太さ (短辺比)"
+         ],
+         [
+          "Floors",
+          "int",
+          "6",
+          "1〜60",
+          "階数"
+         ],
+         [
+          "FirstFloorHeight",
+          "double",
+          "4.5",
+          "2.4〜8",
+          "1 階の階高 (m)"
+         ],
+         [
+          "FloorHeight",
+          "double",
+          "3.8",
+          "2.4〜6",
+          "基準階の階高 (m)"
+         ],
+         [
+          "Roof",
+          "RoofType",
+          "Flat",
+          "Flat/Gable/Hip/Shed",
+          "屋根 (矩形以外は Flat に置換)"
+         ],
+         [
+          "RoofPitch",
+          "double",
+          "4",
+          "0.5〜12",
+          "屋根勾配 (寸)"
+         ],
+         [
+          "WindowRatio",
+          "double",
+          "0.35",
+          "0〜0.8",
+          "窓面積率"
+         ],
+         [
+          "EaveDepth",
+          "double",
+          "0.6",
+          "0〜3",
+          "庇・バルコニーの出 (m)"
+         ],
+         [
+          "Span",
+          "double",
+          "6",
+          "1.8〜15",
+          "柱スパン (m)"
+         ],
+         [
+          "FrontAzimuth",
+          "double",
+          "180",
+          "0〜360 に正規化",
+          "正面の方位角"
+         ],
+         [
+          "Insulation",
+          "InsulationGrade",
+          "Standard2016",
+          "None/Old1992/Standard2016/Zeh/Heat20G2",
+          "断熱"
+         ],
+         [
+          "Glazing",
+          "GlazingType",
+          "Double",
+          "Single/Double/LowEComposite/LowEResin/TripleLowE",
+          "窓ガラス"
+         ],
+         [
+          "LocationName",
+          "string",
+          "東京 (千代田区)",
+          "—",
+          "地点名"
+         ],
+         [
+          "Latitude",
+          "double",
+          "35.6812",
+          "−66〜66",
+          "緯度"
+         ],
+         [
+          "Longitude",
+          "double",
+          "139.7671",
+          "−180〜180",
+          "経度"
+         ],
+         [
+          "SiteWidth",
+          "double",
+          "50",
+          "1 以上",
+          "敷地の東西幅 (m)"
+         ],
+         [
+          "SiteDepth",
+          "double",
+          "40",
+          "1 以上",
+          "敷地の南北幅 (m)"
+         ],
+         [
+          "SeismicZ",
+          "double",
+          "1.0",
+          "—",
+          "地震地域係数 Z"
+         ],
+         [
+          "Soil",
+          "SoilType",
+          "Type2",
+          "Type1/Type2/Type3",
+          "地盤種別"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "28mm",
+         "26mm",
+         "52mm",
+         "42mm"
+        ]
+       }
+      },
+      {
+       "h3": "Estimate (EstimateSettings) / Schedule (ScheduleSettings)"
+      },
+      {
+       "table": {
+        "head": [
+         "クラス",
+         "キー",
+         "型",
+         "既定",
+         "説明"
+        ],
+        "rows": [
+         [
+          "EstimateSettings",
+          "RegionFactor",
+          "double",
+          "1.0",
+          "地域・時期による単価の補正"
+         ],
+         [
+          "",
+          "CommonTemporaryRate",
+          "double",
+          "0.05",
+          "共通仮設費 (直接工事費に対する率)"
+         ],
+         [
+          "",
+          "SiteManagementRate",
+          "double",
+          "0.08",
+          "現場管理費 (直接工事費+共通仮設費に対する率)"
+         ],
+         [
+          "",
+          "GeneralAdminRate",
+          "double",
+          "0.07",
+          "一般管理費等 (工事原価に対する率)"
+         ],
+         [
+          "",
+          "TaxRate",
+          "double",
+          "0.10",
+          "消費税率 (画面からは変更できない)"
+         ],
+         [
+          "ScheduleSettings",
+          "StartDate",
+          "DateTime",
+          "2026-11-02",
+          "着工日"
+         ],
+         [
+          "",
+          "Holidays",
+          "HolidayMode",
+          "TwoDaysOff",
+          "TwoDaysOff (土日休) / SundayOnly (日曜休)"
+         ],
+         [
+          "",
+          "CrewFactor",
+          "double",
+          "1.0",
+          "作業員・重機の多さ (計算では 0.3〜3 に丸める)"
+         ],
+         [
+          "",
+          "StatusDate",
+          "DateTime",
+          "2026-11-02",
+          "進捗を評価する基準日"
+         ]
+        ],
+        "widths": [
+         "32mm",
+         "40mm",
+         "22mm",
+         "24mm",
+         "62mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "主なメモリ上のデータ構造",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "クラス",
+         "主な項目",
+         "用途"
+        ],
+        "rows": [
+         [
+          "Tri / Edge / Mesh",
+          "Tri(A,B,C,Color,Kind,CellId)、Edge(A,B,Kind)。SurfaceKind = Wall/Window/Roof/Slab/Eave/Ground/Neighbor、EdgeKind = Outline/Window/FloorLine/Grid",
+          "3D の形状と CAD 線"
+         ],
+         [
+          "SurfaceCell",
+          "Id, Kind (Wall/Roof), Floor, Center, Normal, Area, WindowArea, Samples (5 点), Orientation (8 方位+屋根)",
+          "日射・熱負荷の集計単位 (外壁 1 スパン×1 階、屋根 1 区画)"
+         ],
+         [
+          "BuildingModel",
+          "Params, Mesh, Cells, WorldRings, LocalFootprint, Levels, RotationDegrees, Notes。BuildingArea・TotalFloorArea・WallTop・MaxHeight・Volume・WallArea・WindowArea など",
+          "生成済みの建物"
+         ],
+         [
+          "Footprint",
+          "Rings (外周=反時計回り・穴=時計回り), Parts (凸多角形への分割)",
+          "平面形状"
+         ],
+         [
+          "ClimateData",
+          "Source, Period, Latitude, Longitude, MeanTemp[12], GhiKWhPerDay[12], WindMs[12], PrecipMm[12], FetchedAt",
+          "月別気象 (欠測は NaN)"
+         ],
+         [
+          "NeighborBuilding",
+          "Id, Name, Footprint (m), Height, HeightSource",
+          "周辺建物"
+         ],
+         [
+          "ShadowStudyResult",
+          "X0, Y0, Cell, Nx, Ny, Hours[,], Hourly (時刻・マスク・太陽), MaxHoursNear, MaxHoursFar, MaxShadowLength, ElapsedMs",
+          "日影の結果"
+         ],
+         [
+          "SolarStudyResult",
+          "CellKWhPerM2[], MonthlyKWhPerM2[,], SunlitFraction[], Description, SkyModel, SunPositions, IsAnnual",
+          "日射の結果"
+         ],
+         [
+          "ThermalResult",
+          "月別 Heating/Cooling/OutdoorTemp/SolarGain/InternalGain/LossHeating、Envelope, Htr, Hve, UaValue, TimeConstantHours",
+          "熱負荷の結果"
+         ],
+         [
+          "SeismicResult / StoryResult",
+          "Period, Rt, Z, C0, Tc、階ごとの Weight, WeightAbove, Alpha, Ai, Ci, Shear, Stiffness, DriftMm, DriftAngle, Ok",
+          "地震の結果"
+         ],
+         [
+          "QuantityItem / QuantityResult",
+          "Code, Category, Name, Spec, Quantity, Unit, Basis、FloorArea, Perimeter, PileCount, ElevatorCount 等",
+          "積算"
+         ],
+         [
+          "EstimateLine / EstimateResult",
+          "Item, UnitPrice, Overridden, Amount、DirectCost〜Total, PerM2, PerTsubo",
+          "見積"
+         ],
+         [
+          "ScheduleTask / ScheduleResult",
+          "Id, Name, Group, Duration, Preds (From, Type FS/SS/FF, Lag), CostCodes, ES/EF/LS/LF, Float, Critical, Cost, Actual",
+          "工程"
+         ],
+         [
+          "RegionReport",
+          "住所・緯度経度・標高・市区町村コード・都道府県・市区町村・町字、Population, CensusHistory, Stations, BusStopsWithin400m, Facilities, Landmarks, Hazards, Nuisances, Checklist, Profile, Sources, Errors",
+          "地域調査 (別紙の元データ)"
+         ]
+        ],
+        "widths": [
+         "40mm",
+         "100mm",
+         "40mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "キャッシュ (取得済みデータ)",
+     "blocks": [
+      {
+       "p": "保存先は %LOCALAPPDATA%\\BuildingSim\\cache。ファイル名は「種類-キーの SHA-1 先頭 16 桁.json」(バイナリは .bin)。最終更新から有効期間内なら通信せずに使う。バイナリで取得結果が無い (タイルの 404 等) ときは 0 バイトのファイルで「データなし」を覚える。"
+      },
+      {
+       "table": {
+        "head": [
+         "種類",
+         "キー",
+         "有効期間",
+         "内容"
+        ],
+        "rows": [
+         [
+          "gsi-address",
+          "検索語",
+          "30 日",
+          "国土地理院 住所検索 (JSON)"
+         ],
+         [
+          "gsi-elevation",
+          "緯度,経度 (5 桁)",
+          "365 日",
+          "国土地理院 標高 (JSON)"
+         ],
+         [
+          "open-meteo",
+          "緯度,経度 (3 桁),年",
+          "3650 日",
+          "Open-Meteo 日別値 (JSON)"
+         ],
+         [
+          "overpass",
+          "緯度,経度,半径",
+          "30 日",
+          "周辺建物 (Overpass JSON)"
+         ],
+         [
+          "gsi-reverse",
+          "緯度,経度",
+          "365 日",
+          "逆ジオコーダ (JSON)"
+         ],
+         [
+          "soumu-index",
+          "総務省ページ URL",
+          "7 日",
+          "総務省の統計ページ HTML (Shift_JIS から変換)"
+         ],
+         [
+          "xlsx (.bin)",
+          "xlsx の URL",
+          "60 日",
+          "住民基本台帳の市区町村別 xlsx"
+         ],
+         [
+          "estat-lod",
+          "市区町村コード",
+          "180 日",
+          "国勢調査 SPARQL 結果 (JSON)"
+         ],
+         [
+          "heartrails",
+          "緯度,経度",
+          "90 日",
+          "最寄り駅 (JSON)"
+         ],
+         [
+          "overpass-region",
+          "緯度,経度",
+          "30 日",
+          "周辺施設・周辺環境 (Overpass JSON)"
+         ],
+         [
+          "tile (.bin)",
+          "タイル URL",
+          "90 日",
+          "ハザード・淡色地図タイル (PNG)"
+         ],
+         [
+          "wiki-search / wiki-summary / wiki-intro",
+          "都道府県+市区町村 / 記事名",
+          "90 日",
+          "Wikipedia 検索・要約・冒頭節"
+         ],
+         [
+          "wikidata",
+          "Q 番号",
+          "90 日",
+          "Wikidata エンティティ (JSON)"
+         ]
+        ],
+        "widths": [
+         "44mm",
+         "40mm",
+         "18mm",
+         "78mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "書き出しファイルの形式",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "形式",
+         "仕様"
+        ],
+        "rows": [
+         [
+          "OBJ + MTL",
+          "UTF-8 (BOM なし)、単位 m、Y-up のため頂点を (x, z, −y) に並べ替える。面の種類 (SurfaceKind) ごとに o / usemtl。三角形ごとに法線 vn。MTL は種類ごとに Kd (色)、窓は d 0.6"
+         ],
+         [
+          "STL",
+          "バイナリ STL。ヘッダー「BuildingSim learning model (mm)」、地面 (Ground) を除く三角形、既定 scale 1000 (mm)"
+         ],
+         [
+          "DXF",
+          "R12 ASCII (AC1009)、$DWGCODEPAGE ANSI_932、$INSUNITS 4 (mm)、Shift_JIS で書く。LINE と TEXT だけを使う。画層: SITE (敷地)、BUILDING (外形)、TEXT、NORTH、ELEVATION、WINDOW、GL。配置図の下に 4 面の立面図を横に並べる"
+         ],
+         [
+          "CSV",
+          "UTF-8 BOM 付き、カンマ区切り、カンマまたは引用符を含む値は引用符で囲む。double は 0.### 形式"
+         ],
+         [
+          "PNG",
+          "System.Drawing の Bitmap を保存。3D 系は 1600×1000 (2 倍描画)、2D 図は 1600×1100、見積書・別紙は 1240×1754、工程表は 1800×1000"
+         ],
+         [
+          "PDF",
+          "PdfImageWriter (自作)。PDF-1.4、各ページに JPEG (品質 88) を 1 枚貼る。A4 縦 595.28×841.89pt。タイトルは UTF-16BE。見積書 1 ページ+別紙 6 ページまたは別紙のみ"
+         ]
+        ],
+        "widths": [
+         "26mm",
+         "154mm"
+        ]
+       }
+      },
+      {
+       "h3": "CSV の列"
+      },
+      {
+       "table": {
+        "head": [
+         "CSV (既定ファイル名)",
+         "列"
+        ],
+        "rows": [
+         [
+          "日影時間_*.csv",
+          "x (東 m), y (北 m), 日影時間 h  (日影のある格子だけ)"
+         ],
+         [
+          "日射量_*.csv",
+          "区画ID, 種類, 方位, 階, 中心x, 中心y, 中心z, 面積 m², 窓 m², 日射 kWh/m², 日射 kWh, 日照率"
+         ],
+         [
+          "熱負荷_*.csv",
+          "月, 外気温 ℃, 暖房 kWh, 冷房 kWh, 日射取得 kWh, 内部発熱 kWh, 暖房時の熱損失 kWh"
+         ],
+         [
+          "地震層せん断力_*.csv",
+          "階, 床高さ m, 重量 kN, ΣW kN, αi, Ai, Ci, Qi kN, 剛性 kN/mm, 層間変位 mm, 層間変形角 rad"
+         ],
+         [
+          "積算数量_*.csv",
+          "工種, 記号, 項目, 仕様, 数量, 単位, 算出根拠"
+         ],
+         [
+          "見積内訳_*.csv",
+          "工種, 記号, 項目, 仕様, 数量, 単位, 単価, 金額, 備考 (上書き)。末尾に直接工事費 計〜合計 (税込) の 7 行"
+         ],
+         [
+          "工程表_*.csv",
+          "ID, 作業, 開始, 完了, 稼働日数, 余裕日数, クリティカル, 出来高の重み(円), 予定進捗%, 実績進捗%, 状況, 先行作業 (例: K2SS / K8FF+10)"
+         ]
+        ],
+        "widths": [
+         "44mm",
+         "136mm"
+        ]
+       }
+      },
+      {
+       "h3": "保存先"
+      },
+      {
+       "items": [
+        [
+         "保存ダイアログの既定",
+         "ドキュメント\\BuildingSim (無ければ作る)"
+        ],
+        [
+         "キャッシュ",
+         "%LOCALAPPDATA%\\BuildingSim\\cache"
+        ],
+        [
+         "自動確認モード",
+         "--capture で指定したフォルダー (無ければ作る)"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "外部インターフェース",
+   "sections": [
+    {
+     "title": "公開データ API",
+     "blocks": [
+      {
+       "p": "すべて API キー・認証は不要である。HttpClient の User-Agent は「BuildingSim-Learning/1.0 (educational; non-commercial)」、タイムアウトは 90 秒。取得結果は 5.4 節のキャッシュに保存する。"
+      },
+      {
+       "table": {
+        "head": [
+         "No",
+         "サービス",
+         "方式・宛先",
+         "入力",
+         "使う出力"
+        ],
+        "rows": [
+         [
+          "1",
+          "国土地理院 住所検索",
+          "GET msearch.gsi.go.jp/address-search/AddressSearch?q=",
+          "住所・地名",
+          "geometry.coordinates (経度,緯度)、properties.title"
+         ],
+         [
+          "2",
+          "国土地理院 標高",
+          "GET cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php",
+          "lon, lat, outtype=JSON",
+          "elevation (数値以外 = 取得不可)、hsrc"
+         ],
+         [
+          "3",
+          "Open-Meteo 過去気象",
+          "GET archive-api.open-meteo.com/v1/archive",
+          "緯度・経度・年の 1/1〜12/31、daily = 平均気温・短波放射量・平均風速・降水量、timezone Asia/Tokyo",
+          "月平均に集計 (MJ/m²→kWh/m² は ÷3.6、km/h→m/s は ÷3.6、降水は日平均×日数)"
+         ],
+         [
+          "4",
+          "OpenStreetMap Overpass",
+          "POST overpass-api.de/api/interpreter (予備 overpass.private.coffee)、フォーム data=",
+          "way[building](around:半径) / 周辺施設の問い合わせ",
+          "geometry・tags (height, building:levels, name 等)"
+         ],
+         [
+          "5",
+          "国土地理院 逆ジオコーダ",
+          "GET mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress",
+          "lat, lon",
+          "results.muniCd (5 桁)、lv01Nm (町字)"
+         ],
+         [
+          "6",
+          "総務省 住民基本台帳",
+          "GET 総務省「住民基本台帳に基づく人口、人口動態及び世帯数」のページ (Shift_JIS) → xlsx",
+          "—",
+          "【総計】市区町村別の人口・世帯数・人口動態表と年齢階級別人口表"
+         ],
+         [
+          "7",
+          "e-Stat 統計LOD",
+          "POST data.e-stat.go.jp/lod/sparql/alldata/query (フォーム query=、Accept application/sparql-results+json)",
+          "市区町村コード、指標 A1101/A1301/A1302/A1303/A7101",
+          "年ごとの総人口・年少・生産年齢・老年人口・世帯数"
+         ],
+         [
+          "8",
+          "HeartRails Express",
+          "GET express.heartrails.com/api/json?method=getStations",
+          "x=経度, y=緯度",
+          "駅名・路線・距離 (駅名でまとめ最大 6 駅)"
+         ],
+         [
+          "9",
+          "ハザードマップポータル",
+          "GET disaportaldata.gsi.go.jp/raster/{レイヤー}/{z}/{x}/{y}.png",
+          "6 レイヤー、ズーム 15",
+          "画素の色 (404 = 区域なし)"
+         ],
+         [
+          "10",
+          "地理院タイル 淡色地図",
+          "GET cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",
+          "ズーム 15・16",
+          "位置図・ハザード重ね図の背景"
+         ],
+         [
+          "11",
+          "Wikipedia",
+          "GET ja.wikipedia.org/w/api.php (list=search / prop=extracts) と /api/rest_v1/page/summary/",
+          "「市区町村 都道府県」・記事名",
+          "記事名、要約、冒頭節 (650 字前後で文の切れ目で切る)、wikibase_item"
+         ],
+         [
+          "12",
+          "Wikidata",
+          "GET www.wikidata.org/wiki/Special:EntityData/{Q}.json",
+          "Q 番号",
+          "P856 公式サイト、P2046 面積 (km² / ha)"
+         ]
+        ],
+        "widths": [
+         "10mm",
+         "28mm",
+         "54mm",
+         "42mm",
+         "46mm"
+        ]
+       }
+      },
+      {
+       "h3": "Overpass の再試行"
+      },
+      {
+       "p": "HTTP 429 / 502 / 503 / 504 の場合は 5 秒・10 秒・15 秒待って最大 3 回試し、なお失敗すれば予備サーバーで同じことを行う。その他のエラーは即座に次のサーバーへ移る。応答が「{」で始まらない場合も失敗とする。"
+      }
+     ]
+    },
+    {
+     "title": "画面から開く外部サイト",
+     "blocks": [
+      {
+       "p": "公開情報タブの出典リンク (LinkLabel) は既定のブラウザーで次の 4 ページを開く: 国土地理院 (住所検索・標高)、Open-Meteo 過去気象 API、OpenStreetMap の著作権ページ、気象庁 過去の気象データ。メニュー「保存先フォルダを開く」は explorer.exe を起動する。"
+      }
+     ]
+    },
+    {
+     "title": "コマンドライン引数",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "引数",
+         "値",
+         "説明"
+        ],
+        "rows": [
+         [
+          "(なし)",
+          "—",
+          "通常起動"
+         ],
+         [
+          "--capture",
+          "出力フォルダー",
+          "自動確認モード。画面表示後に全タブを計算して PNG を保存し、OBJ・STL・DXF・log.txt を書き出して終了する"
+         ],
+         [
+          "--preset",
+          "0〜5",
+          "--capture のときに使うプリセット番号 (Presets.All の添字)"
+         ],
+         [
+          "--online",
+          "—",
+          "--capture のとき、住所検索→地点設定→標高・気象・周辺建物の取得→地域調査 (別紙 6 ページ) まで行う"
+         ],
+         [
+          "--address",
+          "住所",
+          "--online のときの検索住所 (既定「東京都千代田区丸の内」)"
+         ]
+        ],
+        "widths": [
+         "26mm",
+         "28mm",
+         "126mm"
+        ]
+       }
+      },
+      {
+       "h3": "自動確認モードの出力"
+      },
+      {
+       "code": "--online 時: 07_公開情報.png, 13_地域調査.png, region_p1〜p6.png, quote_with_region.pdf\n常に: 01_3Dモデル.png, render_3d.png, 02_配置図.png, 02_立面図.png, 03_日影図.png, 04_日射.png,\n      05_熱負荷.png, 06_地震.png, 09_積算.png, 10_見積.png, quote.png, 11_工程管理.png, gantt.png,\n      stage_1〜4.png, 12_解説.png, building.obj (+ building.mtl), building.stl, drawing.dxf, log.txt"
+      },
+      {
+       "p": "見積タブでは K で始まる行の単価を 99999 に、工程タブでは DIG (山留め・根切り) の実績% を 50 に、実際の編集操作と同じ経路 (BeginEdit → EndEdit) で書き換え、前後の見積合計と実績出来高をログに残す。その後、単価の上書きは解除し、DIG の実績は 100% にしてから撮影する。工程は着工の 4 か月後を基準日にして予定どおりの実績を入れる。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "処理仕様",
+   "sections": [
+    {
+     "title": "建物モデルの生成",
+     "blocks": [
+      {
+       "items": [
+        [
+         "平面形状",
+         "ローカル座標 (中心が原点、正面 = −y)。翼の太さ t = WingRatio×min(間口,奥行)。L字形は正面に全幅の棟+西側に北へ伸びる翼、コの字形は北側が開く (t ≦ 間口/2−1)、ロの字形は中庭を穴として持つ (t ≦ 短辺/2−1)、楕円形は 32 角形"
+        ],
+        [
+         "外壁",
+         "外周の各辺を round(辺長/スパン) (最小 1) のパネルに分け、階ごとに立ち上げる。2 階以上の床位置に FloorLine を引く"
+        ],
+        [
+         "窓",
+         "パネル幅 0.9m 以上・高さ 2.0m 以上・窓面積率 1% 超のとき。目標面積 = 窓面積率×パネル面積。高さ = min(h−0.5, max(1.1, 0.55h))、幅 = 目標/高さ。幅がパネル幅の 92% を超えたら幅を 92% にして高さを合わせる (上限 0.9h)。下端 = max(0.05, (h−窓高)×0.45)"
+        ],
+        [
+         "階の高さ",
+         "Levels[0]=0、Levels[i] = Levels[i−1] + (1 階なら FirstFloorHeight、それ以外 FloorHeight)。軒高 = Levels[階数]"
+        ],
+        [
+         "屋根",
+         "陸屋根は凸多角形分割 (Parts) ごとにスパンで区画化。勾配屋根 (矩形のみ) は勾配 = 寸/10、軒の出 = max(0.3, 庇の出)"
+        ],
+        [
+         "回転",
+         "rot = 180 − FrontAzimuth (度) で z 軸まわりに回し、Mesh・Cells・WorldRings を実座標にする"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "日影 (ShadowStudy)",
+     "blocks": [
+      {
+       "ul": [
+        "影を落とす面: 屋根・庇・軒高より上の壁 (妻壁) と、外周の各辺ごとの全高の壁 1 枚 (窓ごとのパネルの代わり。床スラブは含めない)。周辺建物を含める場合はその三角形を追加",
+        "太陽位置: 真太陽時なら ComputeTrueSolar (南中 = 12:00、時角 = 時×15−180)、そうでなければ日本標準時で Compute",
+        "計算範囲: 影の最大長 = max(0, 最高点−測定面高)/tan(max(最低太陽高度, 3°))。半幅 = min(影長+建物半径+5, 400)、かつ 敷地の半分+15 以上。格子 = max(0.25, 半幅×2/480) m。半幅を格子の倍数に揃える",
+        "積算: 8〜16 時を刻みで区切り各区間の中央時刻の影を並列に計算。各三角形を測定面 z=h より上で切り取り、太陽方向へ測定面に投影し、重心座標で格子を塗る。影の格子に刻み時間を加算",
+        "時刻日影線: 毎正時の影のマスク。等時間日影線はマーチングスクエア法 (Contour.Lines) で描く",
+        "判定: 格子中心の敷地境界からの距離 dist = √(dx²+dy²) (dx = max(|x|−東西/2, 0) 等)。5 < dist ≦ 10 の最大値 = MaxHoursNear、dist > 10 = MaxHoursFar。各規制値以下なら適合",
+        "日影時間の色: 1 時間未満 / 1〜2 / 2〜3 / 3〜4 / 4〜5 / 5 時間以上 の 6 段階"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "太陽位置と日射 (SunPosition / SolarStudy)",
+     "break": true,
+     "blocks": [
+      {
+       "code": "g   = 2π/年日数 × (通日−1 + (時−12)/24)\n均時差 eq = 229.18×(0.000075 + 0.001868cos g − 0.032077sin g − 0.014615cos2g − 0.040849sin2g)  [分]\n赤緯 δ  = 0.006918 − 0.399912cos g + 0.070257sin g − 0.006758cos2g + 0.000907sin2g − 0.002697cos3g + 0.00148sin3g\n真太陽時[分] = 時刻[分] + eq + 4×経度 − 60×9 、 時角 = 真太陽時/4 − 180\ncos天頂角 = sinφ sinδ + cosφ cosδ cos時角 、 高度 = 90 − 天頂角\n方位 = atan2(sin時角, cos時角 sinφ − tanδ cosφ) + 180\n日の出・日の入り: cosH = (cos90.833° − sinφ sinδ)/(cosφ cosδ)、南中 = 12 − (eq + 4×経度 − 540)/60"
+      },
+      {
+       "items": [
+        [
+         "計算する日",
+         "年間 = 各月 15 日 (重み = その月の日数)。夏至 6/21・冬至 12/22・春分 3/20・指定日は重み 1"
+        ],
+        [
+         "時刻",
+         "年間は 1 時間刻み、1 日は 0.5 時間刻み (区間の中央)。太陽高度 0.5° 超のみ"
+        ],
+        [
+         "晴天モデル",
+         "エアマス (Kasten-Young) AM = 1/(sin h + 0.50572(h+6.07995)^−1.6364)。直達法線面 DNI = E0×0.7^(AM^0.678) (Meinel)、E0 = 1367×(1+0.033cos(2π通日/365))。散乱 DHI = 0.12×DNI×max(0.2, sin h) + 20 sin h。全天 GHI = DNI sin h + DHI"
+        ],
+        [
+         "実測補正",
+         "気象データに日射がある場合、日ごとに 実測月平均[kWh/m²/日]×1000 ÷ 晴天の日量 を 0.1〜1.1 に丸めて GHI に掛け、晴天指数 kt = GHI/(E0 sin h) から Erbs 式で散乱比率を求め、DNI = min(1.05×晴天DNI, (GHI−DHI)/sin h)"
+        ],
+        [
+         "Erbs 式",
+         "kt ≦ 0.22: 1−0.09kt / ≦ 0.80: 0.9511−0.1604kt+4.388kt²−16.638kt³+12.336kt⁴ / それ以上: 0.165"
+        ],
+        [
+         "影の判定",
+         "太陽位置ごとに ShadowMap (既定解像度 640、熱負荷用は 384) を作り、区画の 5 つのサンプル点を法線方向に 0.15m ずらして日向か判定 (バイアス 0.1)。日向の割合 = 日向点数/5"
+        ],
+        [
+         "受ける日射",
+         "I = DNI×max(0, cosθ)×日向割合 + DHI×(1+n_z)/2 + GHI×アルベド 0.2×(1−n_z)/2。kWh = I×重み×時間/1000 を年間・月別に積算"
+        ],
+        [
+         "並列化",
+         "min(CPU 数, 4) スレッドで太陽位置を分担"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "熱負荷 (ThermalLoad)",
+     "blocks": [
+      {
+       "items": [
+        [
+         "外皮",
+         "外壁 (不透明部) U_wall、窓 U_glass、屋根・天井 U_roof×建築面積、最下階の床 U_floor×建築面積×0.7。無断熱の RC は U_wall = 3.0"
+        ],
+        [
+         "熱損失係数",
+         "Htr = ΣU×A、Hve = 0.34×換気回数×体積×0.8、H = Htr + Hve。UA 値 = Htr ÷ 外皮面積 (外壁+窓+屋根+床)"
+        ],
+        [
+         "時定数",
+         "熱容量 Cm = 構造別熱容量 [kJ/m²K]×1000/3600×延床 [Wh/K]、τ = Cm/H、a = 1 + τ/15"
+        ],
+        [
+         "日射取得 (月)",
+         "Σ(月日射×窓面積×日射熱取得率×0.7) + Σ(0.7×0.04×U×不透明面積×月日射)"
+        ],
+        [
+         "内部発熱 (月)",
+         "用途別 [W/m²]×延床×月時間/1000"
+        ],
+        [
+         "暖房",
+         "損失 QL = H×(暖房設定−月平均外気温)×時間/1000。γ = 取得/損失、η = (1−γ^a)/(1−γ^(a+1)) (γ=1 なら a/(a+1))。暖房 = max(0, QL − η×取得)"
+        ],
+        [
+         "冷房",
+         "λ = 損失(冷房設定)/取得、η_L = λ ≦ 0 なら 1、それ以外は同形の式。冷房 = max(0, 取得 − η_L×損失)"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "table": {
+        "head": [
+         "区分",
+         "選択肢: 値"
+        ],
+        "rows": [
+         [
+          "断熱 (U 壁/屋根/床)",
+          "無断熱 2.00/2.00/1.50、平成4年基準 0.90/0.60/0.80、省エネ基準 (等級4) 0.53/0.24/0.48、ZEH (等級5) 0.40/0.20/0.40、HEAT20 G2 (等級6) 0.30/0.17/0.30"
+         ],
+         [
+          "窓 (U / 日射熱取得率)",
+          "単板 6.51/0.79、複層 4.65/0.79、Low-E複層 (複合枠) 2.33/0.62、Low-E複層 (樹脂枠) 1.90/0.52、Low-Eトリプル 1.30/0.40"
+         ],
+         [
+          "用途 (内部発熱 W/m² / 換気回数)",
+          "戸建 4/0.5、集合 5/0.5、事務所 12/1.0、店舗 18/1.5、学校 8/1.2"
+         ],
+         [
+          "構造 (重量 kN/m² / 剛性 kN/mm/m² / 熱容量 kJ/m²K)",
+          "木造 3.5/0.15/110、S造 7.0/0.40/165、RC造 12.0/1.00/260"
+         ]
+        ],
+        "widths": [
+         "56mm",
+         "124mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "地震 (SeismicAnalysis)",
+     "break": true,
+     "blocks": [
+      {
+       "code": "固有周期 T = H × (0.02 + 0.01α)    α = RC 0 / S・木 1   (H = 軒高)\nTc = 第1種 0.4 / 第2種 0.6 / 第3種 0.8 秒\nRt = 1 (T < Tc) 、 1 − 0.2(T/Tc − 1)² (Tc ≦ T < 2Tc) 、 1.6Tc/T (2Tc ≦ T)\n各階重量 Wi = 構造別重量 × 建築面積 (最上階は ×1.1) 、 αi = ΣW(i階以上) / ΣW\nAi = 1 + (1/√αi − αi) × 2T/(1 + 3T) 、 Ci = Z × Rt × Ai × C0 、 Qi = Ci × ΣW(i階以上)\n層剛性 Ki = 構造別剛性 × 建築面積 × 剛性倍率 × (1 + 0.5(n − i)/max(1, n))   (i は 1 始まり、下階ほど硬い)\n層間変位 δi = Qi / Ki [mm] 、 層間変形角 = δi / (階高×1000) 、 1/200 以下で ○"
+      },
+      {
+       "p": "変形図は高さ z の変位を階の間で直線補間し、揺れの方向 (間口=ローカル x、奥行=ローカル y を実座標に回転) に倍率を掛けて頂点を動かす。"
+      }
+     ]
+    },
+    {
+     "title": "積算 (QuantityTakeoff) と既定単価",
+     "blocks": [
+      {
+       "p": "記号ごとの数量式と既定単価 (円/単位、材工共) は次のとおり。数量 0 の項目は出力しない。数量は小数 2 桁に丸める。既定単価には地域・時期係数を掛けて円に丸める (上書きした単価は係数を掛けない)。"
+      },
+      {
+       "table": {
+        "head": [
+         "記号",
+         "工種",
+         "項目",
+         "数量式・条件",
+         "単位",
+         "既定単価"
+        ],
+        "rows": [
+         [
+          "T01",
+          "仮設",
+          "仮囲い",
+          "敷地の周長 2×(東西+南北)",
+          "m",
+          "12,000"
+         ],
+         [
+          "T02",
+          "仮設",
+          "外部足場",
+          "(外周+8)×(最高高さ+1.5)",
+          "m²",
+          "2,500"
+         ],
+         [
+          "T03",
+          "仮設",
+          "養生シート",
+          "外部足場と同じ",
+          "m²",
+          "400"
+         ],
+         [
+          "T04",
+          "仮設",
+          "仮設電気・給排水",
+          "延床面積",
+          "m²",
+          "1,500"
+         ],
+         [
+          "E01",
+          "土",
+          "根切り",
+          "(建築面積+外周×1+4)×深さ。深さ = 木0.6/S1.8/RC2.2 + 0.1×max(0,階数−5)",
+          "m³",
+          "3,000"
+         ],
+         [
+          "E02",
+          "土",
+          "埋戻し",
+          "根切り×0.4",
+          "m³",
+          "2,500"
+         ],
+         [
+          "E03",
+          "土",
+          "残土処分",
+          "根切り×0.6",
+          "m³",
+          "6,000"
+         ],
+         [
+          "P01",
+          "杭",
+          "既製コンクリート杭",
+          "4 階以上か第3種地盤のとき。本数 max(4, ⌈建築面積/25⌉)×長さ (第1種8/第2種20/第3種35m)",
+          "m",
+          "50,000"
+         ],
+         [
+          "F01",
+          "基礎",
+          "基礎コンクリート",
+          "建築面積×(木0.25/S0.6/RC0.8 + 0.02×階数)",
+          "m³",
+          "25,000"
+         ],
+         [
+          "F02",
+          "基礎",
+          "基礎鉄筋",
+          "基礎コンクリート×0.10",
+          "t",
+          "180,000"
+         ],
+         [
+          "F03",
+          "基礎",
+          "基礎型枠",
+          "基礎コンクリート×3.0",
+          "m²",
+          "6,500"
+         ],
+         [
+          "K01",
+          "躯体 RC",
+          "躯体コンクリート",
+          "延床×0.85",
+          "m³",
+          "30,000"
+         ],
+         [
+          "K02",
+          "躯体 RC",
+          "躯体鉄筋",
+          "K01×0.12",
+          "t",
+          "200,000"
+         ],
+         [
+          "K03",
+          "躯体 RC",
+          "躯体型枠",
+          "K01×7.0",
+          "m²",
+          "8,500"
+         ],
+         [
+          "K11",
+          "躯体 S",
+          "鉄骨 (製作・建方)",
+          "延床×(0.10+0.004×階数)",
+          "t",
+          "450,000"
+         ],
+         [
+          "K12",
+          "躯体 S",
+          "デッキプレート",
+          "延床",
+          "m²",
+          "5,500"
+         ],
+         [
+          "K13",
+          "躯体 S",
+          "床コンクリート",
+          "延床×0.13",
+          "m³",
+          "25,000"
+         ],
+         [
+          "K14",
+          "躯体 S",
+          "耐火被覆",
+          "3 階以上のとき K11×25",
+          "m²",
+          "3,500"
+         ],
+         [
+          "K21",
+          "躯体 木",
+          "構造材 (プレカット)",
+          "延床×0.18",
+          "m³",
+          "180,000"
+         ],
+         [
+          "K22",
+          "躯体 木",
+          "構造用合板",
+          "延床×1.2",
+          "m²",
+          "3,500"
+         ],
+         [
+          "K23",
+          "躯体 木",
+          "接合金物",
+          "延床",
+          "m²",
+          "2,000"
+         ],
+         [
+          "R01",
+          "屋根",
+          "屋上防水",
+          "陸屋根のとき屋根区画の面積",
+          "m²",
+          "9,000"
+         ],
+         [
+          "R02",
+          "屋根",
+          "屋根葺き",
+          "勾配屋根のとき屋根面積",
+          "m²",
+          "8,000"
+         ],
+         [
+          "R03",
+          "屋根",
+          "軒樋・竪樋",
+          "勾配屋根のとき外周+4×高さ",
+          "m",
+          "5,000"
+         ],
+         [
+          "X01",
+          "外装",
+          "外壁仕上げ",
+          "外壁面積−窓面積",
+          "m²",
+          "木7,000/S18,000/RC4,500"
+         ],
+         [
+          "X02",
+          "外装",
+          "庇・バルコニー",
+          "出 0.1m 以上のとき外周×段数 (陸屋根=階数、勾配=階数−1)",
+          "m",
+          "25,000"
+         ],
+         [
+          "D01",
+          "建具",
+          "外部サッシ",
+          "窓面積",
+          "m²",
+          "単板・複層40,000/Low-E複合55,000/その他65,000"
+         ],
+         [
+          "D02",
+          "建具",
+          "ガラス",
+          "窓面積",
+          "m²",
+          "単板8,000/複層15,000/トリプル32,000/その他20,000"
+         ],
+         [
+          "D03",
+          "建具",
+          "内部建具",
+          "⌈延床/30⌉",
+          "箇所",
+          "80,000"
+         ],
+         [
+          "N01",
+          "断熱",
+          "外壁断熱",
+          "無断熱以外のとき外壁−窓",
+          "m²",
+          "H4 2,000/等級4 3,500/ZEH 4,500/G2 6,500"
+         ],
+         [
+          "N02",
+          "断熱",
+          "屋根・天井断熱",
+          "無断熱以外のとき建築面積",
+          "m²",
+          "1,600/2,800/3,600/5,200"
+         ],
+         [
+          "I01",
+          "内装",
+          "床仕上げ",
+          "延床×0.9",
+          "m²",
+          "事務所12,000/他7,000"
+         ],
+         [
+          "I02",
+          "内装",
+          "壁仕上げ",
+          "延床×2.0",
+          "m²",
+          "4,500"
+         ],
+         [
+          "I03",
+          "内装",
+          "天井仕上げ",
+          "延床×0.9",
+          "m²",
+          "7,000"
+         ],
+         [
+          "I04",
+          "内装",
+          "住宅設備機器",
+          "戸建 1 戸 / 集合住宅 ⌊延床×0.8/70⌋ 戸",
+          "戸",
+          "戸建3,000,000/集合2,000,000"
+         ],
+         [
+          "M01",
+          "電気",
+          "電気設備",
+          "延床",
+          "m²",
+          "戸建15,000/集合25,000/学校30,000/他35,000"
+         ],
+         [
+          "M02",
+          "給排水",
+          "給排水衛生設備",
+          "延床",
+          "m²",
+          "戸建15,000/集合25,000/店舗20,000/他15,000"
+         ],
+         [
+          "M03",
+          "空調",
+          "空調換気設備",
+          "延床",
+          "m²",
+          "戸建8,000/集合12,000/学校30,000/店舗45,000/他40,000"
+         ],
+         [
+          "M04",
+          "昇降機",
+          "エレベーター",
+          "4 階以上、または 3 階以上で戸建以外のとき max(1,⌈延床/3000⌉)",
+          "台",
+          "15,000,000+400,000×階数"
+         ],
+         [
+          "G01",
+          "外構",
+          "外構",
+          "max(0, 敷地面積−建築面積)",
+          "m²",
+          "8,000"
+         ]
+        ],
+        "widths": [
+         "12mm",
+         "16mm",
+         "28mm",
+         "70mm",
+         "12mm",
+         "42mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "見積 (Estimator)",
+     "break": true,
+     "blocks": [
+      {
+       "code": "金額          = round(数量 × 単価)\n直接工事費    = Σ 金額\n共通仮設費    = round(直接工事費 × 共通仮設費率)\n現場管理費    = round((直接工事費 + 共通仮設費) × 現場管理費率)\n工事原価      = 直接工事費 + 共通仮設費 + 現場管理費\n一般管理費等  = round(工事原価 × 一般管理費等率)\n工事価格(税抜)= 工事原価 + 一般管理費等\n消費税        = floor(工事価格 × 0.10)\n合計(税込)    = 工事価格 + 消費税\n床面積あたり  = 工事価格 / 延床面積 、 坪あたり = 床面積あたり × 3.30579"
+      },
+      {
+       "p": "比較の目安 (建築着工統計の構造別 工事費予定額を丸めた値): 木造 20 万円/m²、S造 30 万円/m²、RC造 35 万円/m²。見積書の見積番号は BS-yyyyMMdd-001、有効期限は見積日より 30 日、支払条件は「着工時 30% ／ 上棟時 30% ／ 竣工時 40%（例）」の固定文言。"
+      }
+     ]
+    },
+    {
+     "title": "工程 (Scheduler / WorkCalendar / ConstructionStage)",
+     "blocks": [
+      {
+       "items": [
+        [
+         "稼働日",
+         "日曜は休み。週休 2 日なら土曜も休み。12/29〜1/3 と 8/13〜8/16 は休み。祝日は扱わない。着工日が休日なら次の稼働日から"
+        ],
+        [
+         "日数",
+         "D(日数, 最小) = max(最小, ⌈日数/作業員係数⌉)。作業員係数は 0.3〜3 に丸める。延床 500m² 未満を「小」とする"
+        ],
+        [
+         "CPM",
+         "前進計算: ES = max(先行の EF+ラグ (FS) / ES+ラグ (SS) / EF+ラグ−自日数 (FF))、EF = ES+日数。後退計算で LS・LF を求め、余裕 = LS−ES、余裕 0 をクリティカルとする"
+        ],
+        [
+         "足場の再計算",
+         "木造以外は、外部足場の日数を「最上階 EF + 3 − 最初の躯体 ES」にして CPM をやり直す"
+        ],
+        [
+         "出来高の重み",
+         "作業の積算コードの見積金額の合計×配分率 (躯体の階は 1/階数)。見積が無ければ日数"
+        ],
+        [
+         "進捗",
+         "予定進捗 = clamp((経過稼働日−ES)/日数, 0, 1)。遅れ = (予定−実績)×日数。状況 = 完了 / 遅れ N日 (0.5 超) / 先行 N日 / 進行中 / 未着手 / 予定前"
+        ],
+        [
+         "指標",
+         "予定出来高 PV と実績出来高 EV (重み付き平均)、S カーブは稼働日ごとの予定出来高。竣工遅れ見込み = クリティカル作業の遅れの最大"
+        ],
+        [
+         "施工ステップ",
+         "表示日の進捗から根切り・基礎・躯体の高さ (RC は階ごとに積む、S は鉄骨建方、木は建方)・屋根・外装の高さ・足場の高さ (躯体+1.8m、最高高さ+1.5m まで。木造は最高高さ+1m) を決めて 3D を作る"
+        ]
+       ],
+       "head": "項目"
+      },
+      {
+       "table": {
+        "head": [
+         "ID",
+         "作業名",
+         "日数 (稼働日)",
+         "先行関係",
+         "出来高の積算コード"
+        ],
+        "rows": [
+         [
+          "PRE",
+          "準備工事・仮囲い",
+          "延床 500m² 未満 5 / 以上 10",
+          "—",
+          "T01,T04"
+         ],
+         [
+          "PILE",
+          "杭工事 (n本)",
+          "D(本数/4+3, 最小3)",
+          "PRE",
+          "P01"
+         ],
+         [
+          "DIG",
+          "山留め・根切り",
+          "D(根切り/200, 2)",
+          "PILE または PRE",
+          "E01〜E03"
+         ],
+         [
+          "FND",
+          "基礎工事",
+          "D(max(小15/大10, 基礎コン/20+7), 5)",
+          "DIG",
+          "F01〜F03"
+         ],
+         [
+          "K1〜Kn (RC)",
+          "躯体 i階 (配筋・型枠・打設)",
+          "基準 clamp(8+建築面積/80,10,30)。4 階以上の階は×0.85 (地上 11 階以上の建物では×0.6)。最小 5",
+          "FND / 前の階",
+          "K01〜K03 を階数で等分"
+         ],
+         [
+          "STL (S)",
+          "鉄骨建方",
+          "D(max(5, 鉄骨t/20), 3)",
+          "FND",
+          "K11"
+         ],
+         [
+          "K1〜Kn (S)",
+          "デッキ・床コン i階",
+          "D(max(3, 4+建築面積/250), 2)",
+          "1階は STL の SS+⌈建方/3⌉ 相当 (最小1)、以降は前の階、最上階は STL も",
+          "K12,K13 を等分"
+         ],
+         [
+          "FIRE (S, 3階以上)",
+          "耐火被覆",
+          "D(max(10, K14/800), 5)",
+          "K2 SS、最上階 FF+10",
+          "K14"
+         ],
+         [
+          "KW (木)",
+          "建方・上棟",
+          "D(2+階数, 2)",
+          "FND",
+          "K21〜K23"
+         ],
+         [
+          "SCF",
+          "外部足場 組立",
+          "木: D(max(2,足場/300))。他: 躯体着手〜最上階+3 日の長さに再計算",
+          "木: KW / 他: 最初の躯体 SS・最上階 FF+3",
+          "T02,T03"
+         ],
+         [
+          "ROOF",
+          "屋根・防水",
+          "D(max(3,(R01+R02)/80 + 陸屋根3), 2)",
+          "最上階の躯体",
+          "R01〜R03,N02"
+         ],
+         [
+          "EXT",
+          "外装・サッシ",
+          "D(max(小15/大7,(X01+D01)/150), 4)",
+          "木: ROOF / 他: K(min(n,3))、最上階 FF+10",
+          "X01,X02,D01,D02,N01"
+         ],
+         [
+          "MEP",
+          "設備工事 (電気・給排水・空調)",
+          "D(max(15, 延床/120), 8)",
+          "EXT SS+5、ROOF FF+20",
+          "M01〜M03"
+         ],
+         [
+          "INT",
+          "内装工事",
+          "D(max(小30/大15, 延床/100), 8)",
+          "EXT SS+⌈EXT×0.4⌉、MEP FF+5、FIRE (あれば)",
+          "I01〜I04,D03"
+         ],
+         [
+          "EV",
+          "昇降機 (n台)",
+          "D(40+2×階数, 20)",
+          "最上階の躯体",
+          "M04"
+         ],
+         [
+          "SCFD",
+          "外部足場 解体",
+          "D(max(3, 足場/500))",
+          "EXT",
+          "—"
+         ],
+         [
+          "YARD",
+          "外構工事",
+          "D(max(5, G01/150), 3)",
+          "SCFD",
+          "G01"
+         ],
+         [
+          "INSP",
+          "検査・引渡し",
+          "小 5 / 大 10",
+          "INT, MEP, YARD, EV (あれば)",
+          "—"
+         ]
+        ],
+        "widths": [
+         "22mm",
+         "36mm",
+         "50mm",
+         "42mm",
+         "30mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "地域調査 (RegionCollector)",
+     "break": true,
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "順",
+         "手順",
+         "内容"
+        ],
+        "rows": [
+         [
+          "1",
+          "市区町村 (逆ジオコーダ)",
+          "市区町村コード (5 桁) と町字"
+         ],
+         [
+          "2",
+          "標高",
+          "国土地理院 標高 API"
+         ],
+         [
+          "3",
+          "人口・人口動態 (コードが 5 桁のとき)",
+          "総務省のページから「【総計】」「市区町村別」を含む xlsx を探し、6 桁の団体コードの先頭 5 桁で行を選ぶ。男・女・総数・世帯・転入・出生・転出・死亡・増減・率と全国の率、年齢階級別 (21 区分) と全国の高齢化率・年少人口割合"
+         ],
+         [
+          "4",
+          "人口の推移 (コードが 5 桁のとき)",
+          "e-Stat 統計LOD の SPARQL (POST)。変数名の大文字小文字を区別せずに読む"
+         ],
+         [
+          "5",
+          "最寄り駅",
+          "駅名でまとめ距離順に最大 6 駅。徒歩分 = ⌈直線距離/80⌉ (最小 1)"
+         ],
+         [
+          "6",
+          "周辺施設・周辺環境",
+          "Overpass で施設 (半径 1km)・バス停 (400m)・嫌悪施設 (100m〜3km) を取得。施設 15 区分 (小学校・中学校・幼稚園保育所・病院・診療所・薬局・スーパー・コンビニ・公園・郵便局・警察・消防署・役所・図書館・公民館) の最寄りと 1km 以内の数、名所 10 件、説明が必要になりうる施設 14 区分 (墓地・火葬場・ごみ処理・下水処理・変電所発電所・高圧送電線・鉄道・高速幹線道路・空港・工業地域・ガソリンスタンド・風俗遊技・刑務所・軍事施設) の各最寄り 1 件"
+         ],
+         [
+          "7",
+          "ハザード",
+          "6 レイヤー (洪水・高潮・津波の浸水想定、土石流・急傾斜・地すべりの警戒区域) をズーム 15 で地点と半径 10 画素 (約 50m) の色を採取。浸水深は凡例 8 色の最近傍 (距離 40 超は凡例外)、土砂は R>140 かつ G<90 で特別警戒区域、それ以外は警戒区域。透明 = 区域外"
+         ],
+         [
+          "8",
+          "地域の特色 (市区町村名があるとき)",
+          "Wikipedia の記事を選び (政令市の区は「中央区 (札幌市)」形式に対応) 要約と冒頭節、Wikidata の公式サイト・面積"
+         ],
+         [
+          "—",
+          "要確認事項",
+          "自動で確認できない 10 項目 (都市計画の制限、接道、心理的瑕疵、土壌汚染、埋蔵文化財、液状化・盛土、浸水実績、生活環境、近隣の建築計画、境界) を状況「要確認」で並べる"
+         ]
+        ],
+        "widths": [
+         "10mm",
+         "50mm",
+         "120mm"
+        ]
+       }
+      },
+      {
+       "p": "距離は点なら Haversine (地球半径 6,371,008.8m)、線・面は平面近似の点と線分の最短距離 (閉じた面の内側は 0)。地域の特徴文は国勢調査の増減 (20% 超・正・−10% 超・それ以下で表現を変える)、自然増減・社会増減、高齢化率と全国の差、世帯人員 (全国 ±0.15)、人口密度 (10,000 / 4,000 / 1,000 人/km² で区分)、駅と路線数、買い物施設の数から作る。"
+      }
+     ]
+    },
+    {
+     "title": "3D 描画とその他の規則",
+     "blocks": [
+      {
+       "items": [
+        [
+         "描画",
+         "CPU の三角形ラスタライザ (Zバッファ)。近クリップ、平行/透視投影、4 モード (陰影+線・陰影・ワイヤー・X 線)、2 倍描画の縮小でアンチエイリアス"
+        ],
+        [
+         "影",
+         "太陽方向からの平行投影で最前面までの深度を記録 (ShadowMap)。影を落とす物だけの範囲で作り、法線方向にずらして判定 (シャドウアクネ対策)"
+        ],
+        [
+         "陰線処理",
+         "VisibleEdges は平行投影カメラで深度画像 (既定 1400) を作り、見える線分だけを返す"
+        ],
+        [
+         "周辺建物",
+         "OSM の外形を高さ分押し出す。高さは height タグ → building:levels×3m → 既定 7m。計画建物と重なるもの (外形の点が相互に含まれる、または原点を含む) は建替え前の建物とみなして除外"
+        ],
+        [
+         "座標変換",
+         "緯度 1° = 110,574m、経度 1° = 111,320×cos(原点緯度) m の平面近似。地図タイルは Web メルカトル (256px)"
+        ],
+        [
+         "ヒートマップ色",
+         "0〜1 を 6 点 (青 #303C9C → #2C7FD8 → #3FB8AF → #B5D64A → #F5A623 → 赤 #D73027) で線形補間"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "非機能要件",
+   "sections": [
+    {
+     "title": "性能",
+     "blocks": [
+      {
+       "items": [
+        [
+         "方針",
+         "GPU・3D ライブラリを使わず CPU だけで描画する。ドラッグ中は半分の解像度、操作停止 180ms 後に高品質で描き直す"
+        ],
+        [
+         "計算の工夫",
+         "日影は外壁を全高の 1 枚に簡略化、時刻ごとに並列化。日射は最大 4 スレッド。熱負荷は年間日射の結果を再利用"
+        ],
+        [
+         "実測値 (README)",
+         "Intel N95 / Release: 12 階オフィスの 3D 描画 0.1〜0.4 秒、日影図 0.1〜0.4 秒、年間日射 2.5 秒 (周辺建物込み 4.5 秒)。Debug は 5〜10 倍遅い"
+        ],
+        [
+         "応答性",
+         "日影・日射・熱負荷・公開データの取得は async/await で画面スレッドを止めない。地震・積算・見積・工程は画面スレッドで同期実行"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "セキュリティ",
+     "blocks": [
+      {
+       "items": [
+        [
+         "認証・権限",
+         "無し (1 台 1 人で使う学習用アプリ)"
+        ],
+        [
+         "秘密情報",
+         "API キー・パスワード・接続文字列は使わない。設定ファイルも無い"
+        ],
+        [
+         "通信",
+         "外部 API はすべて HTTPS。送る情報は検索語・緯度経度・年・半径・市区町村コードであり、利用者の個人情報は送らない"
+        ],
+        [
+         "入力検証",
+         "数値は NumericUpDown の範囲で制限し、モデル生成時にも丸める。表の編集は数値として解釈できる値だけを受け付ける (単価 ≧ 0、実績 0〜100)。URL のクエリは Uri.EscapeDataString でエスケープ"
+        ],
+        [
+         "外部データの扱い",
+         "取得した JSON・HTML・xlsx・PNG は解析するだけで実行しない。xlsx・PNG は自作の読み取り処理で必要な部分だけを読む"
+        ],
+        [
+         "ファイル",
+         "キャッシュはユーザーの %LOCALAPPDATA% に平文で保存する。CSV は値を引用符でエスケープする"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "ログ・エラー処理・可用性",
+     "blocks": [
+      {
+       "items": [
+        [
+         "ログ",
+         "取得ログ (公開情報タブのテキスト欄) に時刻付きで URL・キャッシュ利用・失敗を表示し、状態バーにも出す。ファイルへのログ出力は無い (--capture の log.txt のみ)"
+        ],
+        [
+         "エラー処理",
+         "公開データの取得は操作ごとに try/catch でログに残し処理を続ける。地域調査は情報源ごとに独立して失敗を Errors に記録。読込エラーは MessageBox。日影・日射・熱負荷の計算は try/finally でボタンを戻すが catch は無い。Program.cs に未処理例外の共通ハンドラーは無い"
+        ],
+        [
+         "オフライン",
+         "公開データが取れなくても内蔵の主要 8 都市の気象 (気象庁平年値 1991-2020 を丸めた値) で日射補正・熱負荷を計算できる。キャッシュがあれば通信しない"
+        ],
+        [
+         "外部依存",
+         "外部サービスの仕様変更・停止・混雑に影響される (総務省ページの構成変更時は「市区町村別の統計表が見つかりません」となる)。Overpass は再試行と予備サーバーで緩和する"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "設定",
+   "sections": [
+    {
+     "title": "設定ファイル",
+     "blocks": [
+      {
+       "p": "設定ファイル (App.config・appsettings.json・レジストリ) は使わない。接続文字列も無い。次の値はコードに定数として持つ。"
+      },
+      {
+       "table": {
+        "head": [
+         "項目",
+         "値",
+         "定義場所"
+        ],
+        "rows": [
+         [
+          "保存の既定フォルダー",
+          "ドキュメント\\BuildingSim",
+          "Ui.OutputDir"
+         ],
+         [
+          "キャッシュフォルダー",
+          "%LOCALAPPDATA%\\BuildingSim\\cache",
+          "DataCache"
+         ],
+         [
+          "HTTP タイムアウト",
+          "90 秒",
+          "PublicDataClient"
+         ],
+         [
+          "User-Agent",
+          "BuildingSim-Learning/1.0 (educational; non-commercial)",
+          "PublicDataClient"
+         ],
+         [
+          "再生成の待ち時間",
+          "250ms",
+          "MainForm.regenTimer"
+         ],
+         [
+          "1 日の再生の間隔",
+          "220ms ごとに 10 分進める",
+          "MainForm.playTimer"
+         ],
+         [
+          "3D 影の解像度",
+          "2048 (ドラッグ中 1024 以下)",
+          "Build3DTab / ViewportControl"
+         ],
+         [
+          "日射のシャドウマップ",
+          "640 (熱負荷内部の年間日射は 384)",
+          "SolarStudyOptions / RunThermalAsync"
+         ],
+         [
+          "アルベド",
+          "0.2",
+          "SolarStudyOptions"
+         ],
+         [
+          "窓の日射低減係数",
+          "0.7",
+          "ThermalOptions"
+         ],
+         [
+          "消費税率",
+          "10%",
+          "EstimateSettings.TaxRate"
+         ],
+         [
+          "地図の大きさ",
+          "位置図 1080×560 (z16)、ハザード図 1080×470 (z15)",
+          "CollectRegionAsync"
+         ],
+         [
+          "A4 ページ画素",
+          "1240×1754 (150dpi 相当)",
+          "MainForm.RegionTab"
+         ],
+         [
+          "PDF の JPEG 品質",
+          "88",
+          "MainForm.Jpeg"
+         ]
+        ],
+        "widths": [
+         "44mm",
+         "84mm",
+         "52mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "利用者が変える設定 (保存されるもの)",
+     "blocks": [
+      {
+       "p": "利用者が画面で変える設定のうち、プロジェクトファイルに保存されるのは建物パラメーター、見積の係数と率、単価の上書き、工程の条件、実績進捗である (5.2 節)。表示モード・投影・日時・日影/日射/熱負荷/地震の条件・公開情報の取得結果 (周辺建物・気象) は保存しない。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ビルド・配置・運用",
+   "sections": [
+    {
+     "title": "ビルド",
+     "blocks": [
+      {
+       "code": "前提: .NET 10 SDK (確認時 10.0.402)\n\n# ソースから実行 (README)\ndotnet run -c Release --project src\\BuildingSim.App\n\n# テスト\ndotnet test tests\\BuildingSim.Tests -c Release"
+      },
+      {
+       "note": "README は「Debug ビルドは計算が 5〜10 倍遅くなる。低スペック PC では Release で動かす」としている。dotnet test は App を再ビルドしないため、--capture で撮り直す前には App を別途ビルドする必要がある (ユーザーの作業記録より)。"
+      }
+     ]
+    },
+    {
+     "title": "配置・起動",
+     "blocks": [
+      {
+       "items": [
+        [
+         "配置物",
+         "publish\\ に BuildingSim.App.exe / .dll / .pdb / .deps.json / .runtimeconfig.json、BuildingSim.Core.dll / .pdb、a.ico (csproj からは参照されていない)"
+        ],
+        [
+         "配置形態",
+         "フレームワーク依存。実行には .NET 10 (Microsoft.NETCore.App と Microsoft.WindowsDesktop.App) のランタイムが必要"
+        ],
+        [
+         "publish の手順",
+         "publish フォルダーを作るコマンドはリポジトリ内に記載が無い (確認できない)"
+        ],
+        [
+         "インストーラー",
+         "無い。publish フォルダーをコピーして BuildingSim.App.exe を起動する"
+        ],
+        [
+         "起動",
+         "publish\\BuildingSim.App.exe。自動確認は publish\\BuildingSim.App.exe --capture <出力フォルダ> [--preset 0-5] [--online] [--address 住所]"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    },
+    {
+     "title": "運用・バックアップ",
+     "blocks": [
+      {
+       "items": [
+        [
+         "バックアップ対象",
+         "利用者が保存した *.bsim.json と書き出しファイル (既定ではドキュメント\\BuildingSim)"
+        ],
+        [
+         "キャッシュ",
+         "%LOCALAPPDATA%\\BuildingSim\\cache は再取得できるためバックアップ不要。ヘルプ → キャッシュを削除 で消せる (cache フォルダー内の *.json と *.bin を削除)"
+        ],
+        [
+         "更新",
+         "自動更新は無い。ソースからビルドし直して publish を差し替える"
+        ],
+        [
+         "データ移行",
+         "ProjectFile は Version 2。Parameters を持たない旧形式 (パラメーターだけの JSON) も読める"
+        ]
+       ],
+       "head": "項目"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "テスト",
+   "sections": [
+    {
+     "title": "テストの種類と件数",
+     "blocks": [
+      {
+       "p": "xUnit による単体テスト。対象は BuildingSim.Core だけで、App (画面) の自動テストは無い (画面は --capture の自動確認モードで目視確認する)。件数はテストコードの [Fact]・[Theory]・[InlineData] から数えた。"
+      },
+      {
+       "table": {
+        "head": [
+         "ファイル",
+         "Fact",
+         "Theory (InlineData)",
+         "ケース数",
+         "主な確認内容"
+        ],
+        "rows": [
+         [
+          "ModelTests.cs",
+          "10",
+          "4 (16)",
+          "26",
+          "平面形状の面積、閉じた立体、窓面積率、区画の割付、方位の回転、勾配屋根、丸めと注記、庇、JSON 往復、全プリセット、耳切り法"
+         ],
+         [
+          "SimulationTests.cs",
+          "16",
+          "1 (3)",
+          "19",
+          "東京の南中高度 (夏至約 78°・冬至約 31°)、日の出入り、日影の向きと長さ、測定面と判定、等値線、日射の方位差・周辺建物・実測補正・Erbs、断熱と暖房負荷・UA、Ai 分布、Rt、変形図"
+         ],
+         [
+          "CostScheduleTests.cs",
+          "16",
+          "2 (10)",
+          "26",
+          "構造別の拾い、窓・外壁数量、足場、杭、EV・住宅設備、断熱・屋根、見積の積み上げ、統計の目安範囲、単価上書き・地域係数、稼働日、CPM、工程のつながり、工期の増減、S カーブ、遅れと出来高、施工ステップ、保存ファイル往復"
+         ],
+         [
+          "RenderAndExportTests.cs",
+          "12",
+          "1 (3)",
+          "15",
+          "描画位置と背景、隠面消去、影、自己影の縞が出ないこと、高画質、全表示モード、陰線処理、OBJ/MTL、STL サイズ、DXF、CSV、周辺建物の押し出しと除外、ヒートマップ色"
+         ],
+         [
+          "PublicDataTests.cs",
+          "9",
+          "0",
+          "9",
+          "住所検索・標高の解析、Open-Meteo の月集計と単位換算・エラー応答、Overpass の座標変換と高さ推定、座標の往復、内蔵気象、キャッシュ (2 回目は通信しない・エラーはキャッシュしない)"
+         ],
+         [
+          "RegionTests.cs",
+          "18",
+          "2 (8)",
+          "26",
+          "PNG デコード (RGBA・Sub フィルタ・4bit パレット)、タイル位置、xlsx 読み取り、総務省の表、住基・国勢調査、逆ジオコーダ、駅、周辺施設の分類、ハザードの色判定、Wikipedia/Wikidata、地域の特徴文、要確認事項、PDF 構造、一部取得失敗時のまとめ"
+         ],
+         [
+          "合計",
+          "81",
+          "10 (40)",
+          "121",
+          "テストメソッド 91"
+         ]
+        ],
+        "widths": [
+         "38mm",
+         "12mm",
+         "24mm",
+         "16mm",
+         "90mm"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "実行方法と結果",
+     "blocks": [
+      {
+       "code": "dotnet test tests\\BuildingSim.Tests -c Release\n\n結果 (2026-10-25、本書作成時に実行): 成功  失敗 0 / 合格 121 / スキップ 0 / 合計 121 (約 1 分 9 秒)"
+      },
+      {
+       "p": "通信を伴う処理は偽の HttpMessageHandler (CountingHandler・FakeServer) と一時フォルダーのキャッシュで置き換えるため、テストはインターネットに接続しない。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "制約事項・既知の課題",
+   "sections": [
+    {
+     "title": "制約事項",
+     "blocks": [
+      {
+       "ul": [
+        "数値は学習用の目安であり、設計・確認申請・見積には使えない",
+        "勾配屋根は矩形の平面形状のみ。それ以外は陸屋根に置き換える",
+        "日影図は用途地域の指定、道路・水面の緩和、複数建物の扱いを考慮しない",
+        "地震は構造種別ごとの目安の重量・剛性による計算で、部材から求めたものではない",
+        "熱負荷は月別法を簡略化したもので、時刻別の計算ではない",
+        "工程の稼働日カレンダーは祝日を扱わない (日曜・土曜 (週休 2 日)・年末年始・お盆のみ)",
+        "消費税率 10% は画面から変更できない。見積番号の連番は常に 001",
+        "国勢調査の推移は e-Stat 統計LOD で取得できる範囲 (2015 年まで) に限られる",
+        "地域調査の施設・周辺環境は OpenStreetMap の登録状況に依存し、網羅性に地域差がある。駅の徒歩分数は直線距離から求めるため実際より短めに出る",
+        "外部サービス (総務省ページ構成、各 API の仕様) が変わると取得できなくなることがある"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "既知の課題 (コードから確認したもの)",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "No",
+         "内容",
+         "影響"
+        ],
+        "rows": [
+         [
+          "1",
+          "リポジトリ直下に中身が BOM だけの DrawingsCost.cs・MainForm.CostTabs.cs・MainForm.RegionTab.cs が残っている",
+          "ビルド対象外のため動作に影響は無いが、紛らわしい"
+         ],
+         [
+          "2",
+          "--capture で --preset / --address を最後の引数にすると値が無く、配列の範囲外アクセスになる。--preset に 0〜5 以外を与えた場合も範囲外になる (範囲チェックが無い)",
+          "自動確認モードが例外で止まる"
+         ],
+         [
+          "3",
+          "日影・日射・熱負荷の非同期処理は catch が無く、Program.cs に未処理例外の共通処理も無い",
+          "想定外の例外時にアプリが異常終了する可能性"
+         ],
+         [
+          "4",
+          "地域調査の出典欄は国勢調査を「1990〜2015年」と書き、別紙 2 ページの見出しは「1980〜2015年」と書いている",
+          "表記の不一致"
+         ],
+         [
+          "5",
+          "csproj に Version が無く、アプリの版数を画面・ファイルで確認できない",
+          "版管理の手掛かりが無い"
+         ],
+         [
+          "6",
+          "publish フォルダーの作成手順がリポジトリに記載されていない",
+          "配置物の再作成手順が属人的"
+         ]
+        ],
+        "widths": [
+         "10mm",
+         "110mm",
+         "60mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ソースファイル一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "ファイルごとの役割",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "区分",
+         "ファイル",
+         "役割"
+        ],
+        "rows": [
+         [
+          "App",
+          "Program.cs",
+          "エントリーポイント。高 DPI 設定と MainForm(args) の起動"
+         ],
+         [
+          "App",
+          "MainForm.cs",
+          "メイン画面の骨組み: メニュー、左パネル、パラメーターと画面の相互反映、再生成、太陽・1 日の再生、プロジェクトの開く/保存"
+         ],
+         [
+          "App",
+          "MainForm.Tabs.cs",
+          "T01〜T06・T11・T12 タブの構築、気象表の更新、プレースホルダー"
+         ],
+         [
+          "App",
+          "MainForm.Actions.cs",
+          "日影・日射・熱負荷・地震の実行、各種書き出し (OBJ/STL/DXF/PNG/CSV)、公開データ取得、--capture"
+         ],
+         [
+          "App",
+          "MainForm.CostTabs.cs",
+          "T07 積算・T08 見積・T10 工程管理タブ、再計算、表の作成、CSV"
+         ],
+         [
+          "App",
+          "MainForm.RegionTab.cs",
+          "T09 地域調査タブ、別紙の収集・ページ画像化・PDF 化"
+         ],
+         [
+          "App",
+          "Controls\\ViewportControl.cs",
+          "ViewportControl (3D 表示・マウス操作・高品質再描画) と DrawingCanvas (2D 描画)"
+         ],
+         [
+          "App",
+          "Drawings.cs",
+          "配置図・平面図・立面図・日影図・熱負荷・地震のグラフ、凡例・方位・情報欄"
+         ],
+         [
+          "App",
+          "DrawingsCost.cs",
+          "見積書 (A4)・ガントチャート・S カーブ"
+         ],
+         [
+          "App",
+          "DrawingsRegion.cs",
+          "別紙「立地・地域情報調査書」6 ページの描画、要点の文"
+         ],
+         [
+          "App",
+          "RegionMap.cs",
+          "地理院タイルを並べた位置図とハザード重ね図"
+         ],
+         [
+          "App",
+          "GuideText.cs",
+          "解説タブの文章"
+         ],
+         [
+          "App",
+          "UiHelpers.cs",
+          "Item<T>、部品の生成 (Combo・Num・Button・Bar・List)、保存ダイアログ、保存先"
+         ],
+         [
+          "Core",
+          "Geometry\\Vec.cs",
+          "Vec2・Vec3・Polygon2 (面積・内外判定・耳切り法)"
+         ],
+         [
+          "Core",
+          "Geometry\\Mesh.cs",
+          "SurfaceKind・Tri・Edge・EdgeKind・Mesh"
+         ],
+         [
+          "Core",
+          "Model\\BuildingParameters.cs",
+          "列挙型と BuildingParameters (丸め・JSON)"
+         ],
+         [
+          "Core",
+          "Model\\Catalog.cs",
+          "構造・断熱・ガラス・用途の概略値、名称、色、Presets"
+         ],
+         [
+          "Core",
+          "Model\\Footprint.cs",
+          "平面形状 5 種"
+         ],
+         [
+          "Core",
+          "Model\\BuildingGenerator.cs",
+          "3D モデルの生成"
+         ],
+         [
+          "Core",
+          "Model\\BuildingModel.cs",
+          "SurfaceCell・BuildingModel"
+         ],
+         [
+          "Core",
+          "Model\\ProjectFile.cs",
+          "保存ファイル (Version 2、旧形式の読込)"
+         ],
+         [
+          "Core",
+          "Rendering\\Camera.cs",
+          "オービットカメラと視点プリセット"
+         ],
+         [
+          "Core",
+          "Rendering\\SceneBuilder.cs",
+          "地面・周辺建物・合成、ColorMaps"
+         ],
+         [
+          "Core",
+          "Rendering\\ShadowMap.cs",
+          "シャドウマップ"
+         ],
+         [
+          "Core",
+          "Rendering\\SoftwareRenderer.cs",
+          "ソフトウェアレンダラー、陰線処理"
+         ],
+         [
+          "Core",
+          "Simulation\\SunPosition.cs",
+          "太陽位置・日の出入り"
+         ],
+         [
+          "Core",
+          "Simulation\\ShadowStudy.cs",
+          "日影計算・等値線"
+         ],
+         [
+          "Core",
+          "Simulation\\SolarStudy.cs",
+          "日射計算 (晴天モデル・Erbs)"
+         ],
+         [
+          "Core",
+          "Simulation\\ThermalLoad.cs",
+          "熱負荷"
+         ],
+         [
+          "Core",
+          "Simulation\\SeismicAnalysis.cs",
+          "地震層せん断力・変形メッシュ"
+         ],
+         [
+          "Core",
+          "Cost\\QuantityTakeoff.cs",
+          "積算"
+         ],
+         [
+          "Core",
+          "Cost\\Estimate.cs",
+          "見積設定・見積計算・既定単価・統計の目安"
+         ],
+         [
+          "Core",
+          "Schedule\\ConstructionSchedule.cs",
+          "稼働日カレンダー・作業・CPM"
+         ],
+         [
+          "Core",
+          "Schedule\\ConstructionStage.cs",
+          "施工ステップの状態と 3D"
+         ],
+         [
+          "Core",
+          "Export\\Exporters.cs",
+          "OBJ・STL・DXF・CSV、立面カメラ、DxfWriter"
+         ],
+         [
+          "Core",
+          "Export\\PdfImageWriter.cs",
+          "JPEG を貼る PDF 書き出し"
+         ],
+         [
+          "Core",
+          "PublicData\\PublicDataClient.cs",
+          "住所検索・標高・Open-Meteo・Overpass、DataCache"
+         ],
+         [
+          "Core",
+          "PublicData\\PublicDataClient.Region.cs",
+          "逆ジオコーダ・総務省・e-Stat・駅・周辺施設・タイル・Wikipedia/Wikidata"
+         ],
+         [
+          "Core",
+          "PublicData\\RegionCollector.cs",
+          "地域情報の収集、ハザード判定、施設分類、特徴文、要確認事項"
+         ],
+         [
+          "Core",
+          "PublicData\\RegionModels.cs",
+          "RegionReport ほか地域情報のデータ型"
+         ],
+         [
+          "Core",
+          "PublicData\\SiteData.cs",
+          "GeoPoint・ClimateData・NeighborBuilding・LocalProjection・BuiltInClimate"
+         ],
+         [
+          "Core",
+          "PublicData\\XlsxReader.cs",
+          "xlsx の 1 枚目のシートを読む最小限のリーダー"
+         ],
+         [
+          "Core",
+          "PublicData\\PngDecoder.cs",
+          "PNG デコーダ・TileMath"
+         ],
+         [
+          "Tests",
+          "ModelTests.cs ほか 5 ファイル",
+          "11 章参照"
+         ],
+         [
+          "その他",
+          "docs\\build\\make_deck.js / to_pdf.ps1",
+          "既存の機能説明書 (pptx) の生成と PDF 変換 (pptxgenjs・PowerPoint COM)"
+         ],
+         [
+          "その他",
+          "直下の DrawingsCost.cs ほか 2 ファイル",
+          "BOM のみの空ファイル (ビルド対象外)"
+         ]
+        ],
+        "widths": [
+         "16mm",
+         "62mm",
+         "102mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "プリセット一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "代表的な建物 6 種",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "No",
+         "名称",
+         "主な値 (用途・構造・形状 間口×奥行・階数 (1 階/基準階高)・屋根・窓・庇・スパン・断熱・ガラス・敷地)"
+        ],
+        "rows": [
+         [
+          "0",
+          "戸建住宅 (木造2階・切妻)",
+          "戸建・木造・矩形 10×8m・2 階 (2.9/2.8m)・切妻 4 寸・窓 25%・庇 0.6・スパン 1.82・等級4・Low-E複合・敷地 16×14"
+         ],
+         [
+          "1",
+          "中層マンション (RC 8階)",
+          "集合・RC・矩形 42×12m・8 階 (3.2/3.0m)・陸屋根・窓 40%・庇 1.5・スパン 6・等級4・複層・敷地 60×30"
+         ],
+         [
+          "2",
+          "オフィスビル (S造 12階)",
+          "事務所・S・矩形 36×24m・12 階 (5/4m)・陸屋根・窓 55%・庇 0.5・スパン 7.2・等級4・Low-E複合・敷地 60×45 (初期表示)"
+         ],
+         [
+          "3",
+          "学校 (RC 4階・L字)",
+          "学校・RC・L字 60×40m 翼 0.3・4 階 (3.8/3.6m)・陸屋根・窓 45%・庇 1.0・スパン 8・敷地 90×70"
+         ],
+         [
+          "4",
+          "中庭型商業施設 (S造 3階・ロの字)",
+          "店舗・S・ロの字 50×40m 翼 0.3・3 階 (5.5/4.5m)・陸屋根・窓 30%・庇 2.0・スパン 9・敷地 80×70"
+         ],
+         [
+          "5",
+          "円形タワー (RC 20階)",
+          "集合・RC・楕円 30×30m・20 階 (4.5/3.2m)・陸屋根・窓 45%・庇 1.2・スパン 4.5・敷地 70×70"
+         ]
+        ],
+        "widths": [
+         "10mm",
+         "52mm",
+         "118mm"
+        ]
+       }
+      },
+      {
+       "p": "記載の無い項目はクラスの既定値 (例: 方位 180、地点 東京 (千代田区)) を使う。プリセットを適用しても地点・地震地域係数・地盤種別は現在の値を維持する。"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "メッセージ一覧",
+   "appendix": true,
+   "sections": [
+    {
+     "title": "主なメッセージ",
+     "blocks": [
+      {
+       "table": {
+        "head": [
+         "表示先",
+         "メッセージ",
+         "発生条件"
+        ],
+        "rows": [
+         [
+          "状態",
+          "モデルを生成しました (N 三角形)。",
+          "再生成の完了"
+         ],
+         [
+          "状態",
+          "日影の計算が終わりました (N ms)。5〜10m: 最大 N 時間 / 10m超: 最大 N 時間",
+          "日影の完了"
+         ],
+         [
+          "状態",
+          "日射の計算が終わりました (N 秒、太陽位置 N 通り)。",
+          "日射の完了"
+         ],
+         [
+          "状態",
+          "熱負荷の計算が終わりました。UA値 … / 暖房 … / 冷房 …",
+          "熱負荷の完了"
+         ],
+         [
+          "状態",
+          "地震力を計算しました。ベースシア … / 固有周期 … / 最大層間変形角 1/…",
+          "地震の完了"
+         ],
+         [
+          "状態",
+          "先に計算してください。/ 先に日影を計算してください。ほか",
+          "未計算で保存しようとした"
+         ],
+         [
+          "状態",
+          "単価は数値で入力してください。",
+          "単価の入力が不正"
+         ],
+         [
+          "状態",
+          "住所・地名を入力してください。/ 候補を選んでください。",
+          "検索語なし / 候補未選択"
+         ],
+         [
+          "状態",
+          "先に地域情報を収集してください。",
+          "別紙が無いのに保存しようとした"
+         ],
+         [
+          "状態",
+          "基準日まで予定どおり進んだ実績を入れ、「作業名」だけ 2 割遅らせました。",
+          "実績の自動入力"
+         ],
+         [
+          "ログ",
+          "住所検索に失敗 / 標高の取得に失敗 / 気象の取得に失敗 (内蔵の概略値を使い続けます) / 周辺建物の取得に失敗",
+          "公開データ取得の失敗"
+         ],
+         [
+          "ログ",
+          "地点が変わったため周辺建物 N 棟を消去しました。",
+          "地点の変更"
+         ],
+         [
+          "ログ",
+          "キャッシュを N 件削除しました。",
+          "キャッシュ削除"
+         ],
+         [
+          "ログ",
+          "キャッシュを使用: ファイル名 / GET URL / POST URL (…、再試行 n)",
+          "通信とキャッシュの状況"
+         ],
+         [
+          "T09",
+          "収集完了 (市区町村 町字) / 収集完了 (取得できなかった項目 N 件。6 ページに記載) / 収集に失敗: …",
+          "地域調査の結果"
+         ],
+         [
+          "T09",
+          "地点が変わりました。地域情報を収集し直してください。",
+          "地点の変更で別紙を破棄"
+         ],
+         [
+          "注記",
+          "勾配屋根は矩形の平面形状のみ対応のため、陸屋根で生成しました。/ 「項目」N → 範囲 に丸めました。",
+          "モデル生成時の丸め"
+         ],
+         [
+          "MessageBox",
+          "読み込みエラー (例外メッセージ)",
+          "プロジェクトの読込失敗"
+         ],
+         [
+          "例外",
+          "逆ジオコーダ: この地点の市区町村が見つかりません (海上・国外など)",
+          "地域調査 (Errors に記録)"
+         ],
+         [
+          "例外",
+          "総務省のページから市区町村別の統計表が見つかりません (ページ構成が変わった可能性) / 市区町村コード N が総務省の表にありません",
+          "地域調査 (Errors に記録)"
+         ],
+         [
+          "例外",
+          "Open-Meteo: (理由) / Overpass NNN: … / e-Stat LOD NNN: …",
+          "取得失敗"
+         ]
+        ],
+        "widths": [
+         "20mm",
+         "110mm",
+         "50mm"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
